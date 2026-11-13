@@ -8,8 +8,13 @@
 extern "C" {
 #endif
 
-/** Initialize the board e-paper GPIO and SPI bus. */
-esp_err_t bsp_display_init(void);
+typedef enum {
+    BSP_EPD_PANEL_A0,
+    BSP_EPD_PANEL_A1,
+} bsp_epd_panel_t;
+
+/** Select the panel and initialize the e-paper GPIO and SPI bus. */
+esp_err_t bsp_display_init(bsp_epd_panel_t panel);
 
 /** Refresh the entire e-paper panel to white, then power off its controller. */
 esp_err_t bsp_display_clear_white(void);

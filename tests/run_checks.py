@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory(prefix='epd-protocol-check-') as directory:
     pathlib.Path(directory, 'submit_refresh.inc').write_text(submit, encoding='utf-8')
     worker = worker[worker.index('static void refresh_task(void *arg)\n{'):]
     worker = worker[:worker.index('    refresh_queue_item_t item;')] + '}\n'
-    pathlib.Path(directory, 'app_entry.inc').write_text(entry[entry.index('void app_main(void)'):], encoding='utf-8')
+    entry = '\n'.join(line for line in entry.splitlines() if not line.startswith('#include '))
+    pathlib.Path(directory, 'app_entry.inc').write_text(entry, encoding='utf-8')
     pathlib.Path(directory, 'startup_clear.inc').write_text(worker, encoding='utf-8')
     for header in ['esp_err.h', 'esp_app_desc.h', 'esp_app_format.h', 'esp_ota_ops.h',
                    'esp_rom_crc.h', 'esp_system.h', 'esp_timer.h', 'sdkconfig.h',

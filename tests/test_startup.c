@@ -8,14 +8,17 @@ typedef int esp_err_t;
 #define ESP_LOGI(tag, ...) ((void)(tag))
 #define ESP_LOGE(tag, ...) ((void)(tag))
 #define ESP_ERROR_CHECK(result) assert((result) == ESP_OK)
-static const char *TAG = "startup-test";
 static int s_photo_mutex, s_display_mutex, s_config_mutex;
 static unsigned s_startup_clear_count, clear_calls;
 static int s_display_state, s_display_error, locks;
 static bool ble_started, fail_panel;
 static int xSemaphoreTake(int mutex, int ticks) { (void)mutex; (void)ticks; ++locks; return 1; }
 static void xSemaphoreGive(int mutex) { (void)mutex; --locks; }
-static esp_err_t bsp_display_init(void) { return ESP_OK; }
+typedef enum { BSP_EPD_PANEL_A0, BSP_EPD_PANEL_A1 } bsp_epd_panel_t;
+static esp_err_t bsp_display_init(bsp_epd_panel_t panel) {
+    assert(panel == BSP_EPD_PANEL_A0 || panel == BSP_EPD_PANEL_A1);
+    return ESP_OK;
+}
 static void firmware_update_confirm_boot(void) { assert(ble_started); }
 static esp_err_t ble_epaper_start(unsigned count) {
     assert(clear_calls == 0);
@@ -40,8 +43,8 @@ static uint64_t esp_timer_get_time(void) { return 0; }
 static bool refresh_queue_submit(void *queue, const refresh_queue_item_t *item) {
     (void)queue; (void)item; ++queued_calls; return true;
 }
-#include "submit_refresh.inc"
 #include "app_entry.inc"
+#include "submit_refresh.inc"
 #include "startup_clear.inc"
 int main(void) {
     app_main();
