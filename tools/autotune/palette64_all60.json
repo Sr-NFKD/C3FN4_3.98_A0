@@ -1,0 +1,1092 @@
+{
+ "palette": [
+  {
+   "recipe": 0,
+   "desc": "white factory",
+   "n": 0,
+   "srgb_hex": "#ffffff",
+   "linear": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "oklab": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "spread_dE": 0.0
+  },
+  {
+   "recipe": 1,
+   "desc": "white+pos 4sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fffdfd",
+   "linear": [
+    1.0,
+    0.9779,
+    0.9853
+   ],
+   "oklab": [
+    0.9947,
+    0.0028,
+    -0.0003
+   ],
+   "spread_dE": 0.006
+  },
+  {
+   "recipe": 2,
+   "desc": "white+pos 8sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fdfefd",
+   "linear": [
+    0.9863,
+    0.993,
+    0.9855
+   ],
+   "oklab": [
+    0.9968,
+    -0.0011,
+    0.0008
+   ],
+   "spread_dE": 0.003
+  },
+  {
+   "recipe": 3,
+   "desc": "white+pos 12sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fffdfd",
+   "linear": [
+    1.0,
+    0.9797,
+    0.9801
+   ],
+   "oklab": [
+    0.9949,
+    0.0023,
+    0.0007
+   ],
+   "spread_dE": 0.0018
+  },
+  {
+   "recipe": 4,
+   "desc": "white+pos 16sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fdfdfd",
+   "linear": [
+    0.9797,
+    0.986,
+    0.9862
+   ],
+   "oklab": [
+    0.9948,
+    -0.0007,
+    -0.0002
+   ],
+   "spread_dE": 0.0053
+  },
+  {
+   "recipe": 5,
+   "desc": "white+pos 20sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fffdfe",
+   "linear": [
+    0.9999,
+    0.9849,
+    0.9927
+   ],
+   "oklab": [
+    0.9965,
+    0.002,
+    -0.0006
+   ],
+   "spread_dE": 0.0023
+  },
+  {
+   "recipe": 6,
+   "desc": "white+pos 24sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fdfdfd",
+   "linear": [
+    0.9797,
+    0.9866,
+    0.9793
+   ],
+   "oklab": [
+    0.9947,
+    -0.0011,
+    0.0008
+   ],
+   "spread_dE": 0.0039
+  },
+  {
+   "recipe": 7,
+   "desc": "white+pos 28sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fefdfc",
+   "linear": [
+    0.9935,
+    0.9781,
+    0.9715
+   ],
+   "oklab": [
+    0.9938,
+    0.0015,
+    0.0015
+   ],
+   "spread_dE": 0.0036
+  },
+  {
+   "recipe": 8,
+   "desc": "white+pos 32sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fafcfb",
+   "linear": [
+    0.9517,
+    0.9716,
+    0.9648
+   ],
+   "oklab": [
+    0.9885,
+    -0.0026,
+    0.0003
+   ],
+   "spread_dE": 0.004
+  },
+  {
+   "recipe": 9,
+   "desc": "white+pos 40sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fcfefd",
+   "linear": [
+    0.973,
+    0.9876,
+    0.9815
+   ],
+   "oklab": [
+    0.9944,
+    -0.0019,
+    0.0004
+   ],
+   "spread_dE": 0.0085
+  },
+  {
+   "recipe": 10,
+   "desc": "white+pos 48sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#feffff",
+   "linear": [
+    0.9928,
+    1.0,
+    1.0
+   ],
+   "oklab": [
+    0.9994,
+    -0.0008,
+    -0.0003
+   ],
+   "spread_dE": 0.0011
+  },
+  {
+   "recipe": 11,
+   "desc": "white+pos 56sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fdfdff",
+   "linear": [
+    0.9785,
+    0.9847,
+    1.0
+   ],
+   "oklab": [
+    0.9948,
+    -0.0001,
+    -0.0024
+   ],
+   "spread_dE": 0.0011
+  },
+  {
+   "recipe": 12,
+   "desc": "white+pos 64sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fcfcfd",
+   "linear": [
+    0.9727,
+    0.9735,
+    0.9803
+   ],
+   "oklab": [
+    0.9912,
+    0.0002,
+    -0.001
+   ],
+   "spread_dE": 0.0073
+  },
+  {
+   "recipe": 13,
+   "desc": "white+pos 80sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#fcfcfd",
+   "linear": [
+    0.9719,
+    0.9705,
+    0.9779
+   ],
+   "oklab": [
+    0.9904,
+    0.0005,
+    -0.001
+   ],
+   "spread_dE": 0.0087
+  },
+  {
+   "recipe": 14,
+   "desc": "white+pos 96sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#f6fbfb",
+   "linear": [
+    0.9247,
+    0.9644,
+    0.9646
+   ],
+   "oklab": [
+    0.9845,
+    -0.0046,
+    -0.0015
+   ],
+   "spread_dE": 0.0068
+  },
+  {
+   "recipe": 15,
+   "desc": "white+pos 128sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#eaecee",
+   "linear": [
+    0.8215,
+    0.8425,
+    0.8574
+   ],
+   "oklab": [
+    0.943,
+    -0.002,
+    -0.0032
+   ],
+   "spread_dE": 0.0188
+  },
+  {
+   "recipe": 16,
+   "desc": "black factory",
+   "n": 10,
+   "srgb_hex": "#45393b",
+   "linear": [
+    0.059,
+    0.0412,
+    0.0442
+   ],
+   "oklab": [
+    0.3583,
+    0.0164,
+    0.0015
+   ],
+   "spread_dE": 0.0239
+  },
+  {
+   "recipe": 17,
+   "desc": "black+neg 1sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#c993a0",
+   "linear": [
+    0.5867,
+    0.2932,
+    0.3535
+   ],
+   "oklab": [
+    0.7199,
+    0.0671,
+    0.0034
+   ],
+   "spread_dE": 0.006
+  },
+  {
+   "recipe": 18,
+   "desc": "black+neg 2sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#e5b8be",
+   "linear": [
+    0.7871,
+    0.4798,
+    0.5155
+   ],
+   "oklab": [
+    0.8248,
+    0.0522,
+    0.0086
+   ],
+   "spread_dE": 0.0057
+  },
+  {
+   "recipe": 19,
+   "desc": "black+neg 3sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#f6cfd0",
+   "linear": [
+    0.9247,
+    0.623,
+    0.6278
+   ],
+   "oklab": [
+    0.8879,
+    0.0427,
+    0.0129
+   ],
+   "spread_dE": 0.0265
+  },
+  {
+   "recipe": 20,
+   "desc": "black+neg 4sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffd6d3",
+   "linear": [
+    1.0281,
+    0.6742,
+    0.649
+   ],
+   "oklab": [
+    0.9132,
+    0.0455,
+    0.0199
+   ],
+   "spread_dE": 0.0133
+  },
+  {
+   "recipe": 21,
+   "desc": "black+neg 5sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffd8d1",
+   "linear": [
+    1.0497,
+    0.685,
+    0.6409
+   ],
+   "oklab": [
+    0.9179,
+    0.0453,
+    0.0236
+   ],
+   "spread_dE": 0.0119
+  },
+  {
+   "recipe": 22,
+   "desc": "black+neg 6sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffe4d7",
+   "linear": [
+    1.145,
+    0.7758,
+    0.6772
+   ],
+   "oklab": [
+    0.951,
+    0.0399,
+    0.0313
+   ],
+   "spread_dE": 0.0043
+  },
+  {
+   "recipe": 23,
+   "desc": "black+neg 7sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffe9d6",
+   "linear": [
+    1.2064,
+    0.8173,
+    0.6759
+   ],
+   "oklab": [
+    0.9665,
+    0.0387,
+    0.0382
+   ],
+   "spread_dE": 0.0025
+  },
+  {
+   "recipe": 24,
+   "desc": "black+neg 8sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffead5",
+   "linear": [
+    1.2141,
+    0.8238,
+    0.6688
+   ],
+   "oklab": [
+    0.9684,
+    0.0379,
+    0.0404
+   ],
+   "spread_dE": 0.0074
+  },
+  {
+   "recipe": 25,
+   "desc": "black+neg 10sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffeed9",
+   "linear": [
+    1.2389,
+    0.8539,
+    0.6951
+   ],
+   "oklab": [
+    0.9784,
+    0.0364,
+    0.0399
+   ],
+   "spread_dE": 0.0045
+  },
+  {
+   "recipe": 26,
+   "desc": "black+neg 12sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#fff0d4",
+   "linear": [
+    1.2976,
+    0.8682,
+    0.6555
+   ],
+   "oklab": [
+    0.9855,
+    0.0378,
+    0.0501
+   ],
+   "spread_dE": 0.0078
+  },
+  {
+   "recipe": 27,
+   "desc": "black+neg 16sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#fff2d2",
+   "linear": [
+    1.3173,
+    0.8856,
+    0.647
+   ],
+   "oklab": [
+    0.9908,
+    0.0362,
+    0.0539
+   ],
+   "spread_dE": 0.0048
+  },
+  {
+   "recipe": 28,
+   "desc": "black+neg 20sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#fff5d2",
+   "linear": [
+    1.3766,
+    0.9124,
+    0.6431
+   ],
+   "oklab": [
+    1.0016,
+    0.0372,
+    0.0591
+   ],
+   "spread_dE": 0.003
+  },
+  {
+   "recipe": 29,
+   "desc": "black+neg 24sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#fff7cf",
+   "linear": [
+    1.3351,
+    0.9274,
+    0.6273
+   ],
+   "oklab": [
+    1.0009,
+    0.0296,
+    0.0619
+   ],
+   "spread_dE": 0.0042
+  },
+  {
+   "recipe": 30,
+   "desc": "black+neg 32sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#fff8ce",
+   "linear": [
+    1.3453,
+    0.9403,
+    0.6197
+   ],
+   "oklab": [
+    1.0043,
+    0.028,
+    0.0648
+   ],
+   "spread_dE": 0.0037
+  },
+  {
+   "recipe": 31,
+   "desc": "black+neg 48sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#fff9cc",
+   "linear": [
+    1.3671,
+    0.9435,
+    0.605
+   ],
+   "oklab": [
+    1.0064,
+    0.0288,
+    0.0683
+   ],
+   "spread_dE": 0.0067
+  },
+  {
+   "recipe": 32,
+   "desc": "yellow factory",
+   "n": 10,
+   "srgb_hex": "#ffc945",
+   "linear": [
+    1.7211,
+    0.5858,
+    0.0599
+   ],
+   "oklab": [
+    0.9368,
+    0.0886,
+    0.1711
+   ],
+   "spread_dE": 0.0099
+  },
+  {
+   "recipe": 33,
+   "desc": "yellow+weak 4sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#ffbe39",
+   "linear": [
+    1.415,
+    0.5163,
+    0.041
+   ],
+   "oklab": [
+    0.8871,
+    0.0732,
+    0.1656
+   ],
+   "spread_dE": 0.0021
+  },
+  {
+   "recipe": 34,
+   "desc": "yellow+weak 6sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#ffba36",
+   "linear": [
+    1.3061,
+    0.4933,
+    0.0374
+   ],
+   "oklab": [
+    0.8686,
+    0.0669,
+    0.1626
+   ],
+   "spread_dE": 0.0062
+  },
+  {
+   "recipe": 35,
+   "desc": "yellow+weak 8sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#ffbb38",
+   "linear": [
+    1.2041,
+    0.4942,
+    0.0393
+   ],
+   "oklab": [
+    0.8575,
+    0.0556,
+    0.1595
+   ],
+   "spread_dE": 0.0048
+  },
+  {
+   "recipe": 36,
+   "desc": "yellow+weak 10sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#ffb63c",
+   "linear": [
+    1.0957,
+    0.4694,
+    0.0458
+   ],
+   "oklab": [
+    0.8376,
+    0.0501,
+    0.1523
+   ],
+   "spread_dE": 0.003
+  },
+  {
+   "recipe": 37,
+   "desc": "yellow+weak 12sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#ffb13d",
+   "linear": [
+    1.0367,
+    0.4388,
+    0.0473
+   ],
+   "oklab": [
+    0.8207,
+    0.0513,
+    0.1475
+   ],
+   "spread_dE": 0.0149
+  },
+  {
+   "recipe": 38,
+   "desc": "yellow+weak 16sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#f5a634",
+   "linear": [
+    0.9114,
+    0.3832,
+    0.0344
+   ],
+   "oklab": [
+    0.785,
+    0.0487,
+    0.1441
+   ],
+   "spread_dE": 0.017
+  },
+  {
+   "recipe": 39,
+   "desc": "yellow+weak 20sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#e5972f",
+   "linear": [
+    0.7813,
+    0.3095,
+    0.0279
+   ],
+   "oklab": [
+    0.738,
+    0.0524,
+    0.1358
+   ],
+   "spread_dE": 0.0212
+  },
+  {
+   "recipe": 40,
+   "desc": "yellow+weak 24sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#c48939",
+   "linear": [
+    0.5517,
+    0.2487,
+    0.0407
+   ],
+   "oklab": [
+    0.6736,
+    0.0387,
+    0.1127
+   ],
+   "spread_dE": 0.0048
+  },
+  {
+   "recipe": 41,
+   "desc": "yellow+weak 28sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#ad7635",
+   "linear": [
+    0.4205,
+    0.1819,
+    0.036
+   ],
+   "oklab": [
+    0.6113,
+    0.0404,
+    0.0983
+   ],
+   "spread_dE": 0.0196
+  },
+  {
+   "recipe": 42,
+   "desc": "yellow+weak 32sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#a97332",
+   "linear": [
+    0.396,
+    0.1711,
+    0.0324
+   ],
+   "oklab": [
+    0.5989,
+    0.0393,
+    0.0974
+   ],
+   "spread_dE": 0.0339
+  },
+  {
+   "recipe": 43,
+   "desc": "yellow+weak 40sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#9a6a34",
+   "linear": [
+    0.3254,
+    0.144,
+    0.0343
+   ],
+   "oklab": [
+    0.5641,
+    0.037,
+    0.0861
+   ],
+   "spread_dE": 0.0281
+  },
+  {
+   "recipe": 44,
+   "desc": "yellow+weak 48sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#73563b",
+   "linear": [
+    0.1709,
+    0.0935,
+    0.0431
+   ],
+   "oklab": [
+    0.4767,
+    0.0237,
+    0.0506
+   ],
+   "spread_dE": 0.0307
+  },
+  {
+   "recipe": 45,
+   "desc": "yellow+weak 56sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#734e37",
+   "linear": [
+    0.1714,
+    0.0764,
+    0.0382
+   ],
+   "oklab": [
+    0.4591,
+    0.037,
+    0.0486
+   ],
+   "spread_dE": 0.0255
+  },
+  {
+   "recipe": 46,
+   "desc": "yellow+weak 72sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#5e4336",
+   "linear": [
+    0.1126,
+    0.0556,
+    0.037
+   ],
+   "oklab": [
+    0.4087,
+    0.0305,
+    0.0312
+   ],
+   "spread_dE": 0.0073
+  },
+  {
+   "recipe": 47,
+   "desc": "yellow+weak 96sc@50Hz",
+   "n": 2,
+   "srgb_hex": "#5e3c38",
+   "linear": [
+    0.113,
+    0.0448,
+    0.0396
+   ],
+   "oklab": [
+    0.3947,
+    0.0448,
+    0.022
+   ],
+   "spread_dE": 0.0068
+  },
+  {
+   "recipe": 48,
+   "desc": "red factory",
+   "n": 10,
+   "srgb_hex": "#eb5049",
+   "linear": [
+    0.8328,
+    0.0812,
+    0.0675
+   ],
+   "oklab": [
+    0.6442,
+    0.1718,
+    0.0859
+   ],
+   "spread_dE": 0.0078
+  },
+  {
+   "recipe": 49,
+   "desc": "red+neg 1sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff7054",
+   "linear": [
+    1.1365,
+    0.161,
+    0.0879
+   ],
+   "oklab": [
+    0.7355,
+    0.1663,
+    0.1044
+   ],
+   "spread_dE": 0.004
+  },
+  {
+   "recipe": 50,
+   "desc": "red+neg 2sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff7b55",
+   "linear": [
+    1.2813,
+    0.1971,
+    0.0916
+   ],
+   "oklab": [
+    0.771,
+    0.1657,
+    0.1136
+   ],
+   "spread_dE": 0.0043
+  },
+  {
+   "recipe": 51,
+   "desc": "red+neg 3sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff7d52",
+   "linear": [
+    1.363,
+    0.2065,
+    0.0837
+   ],
+   "oklab": [
+    0.7852,
+    0.1684,
+    0.121
+   ],
+   "spread_dE": 0.0169
+  },
+  {
+   "recipe": 52,
+   "desc": "red+neg 4sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff7d53",
+   "linear": [
+    1.3655,
+    0.2049,
+    0.0874
+   ],
+   "oklab": [
+    0.7851,
+    0.1698,
+    0.1194
+   ],
+   "spread_dE": 0.0057
+  },
+  {
+   "recipe": 53,
+   "desc": "red+neg 5sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff8b5f",
+   "linear": [
+    1.4282,
+    0.2574,
+    0.1147
+   ],
+   "oklab": [
+    0.8128,
+    0.1599,
+    0.1173
+   ],
+   "spread_dE": 0.005
+  },
+  {
+   "recipe": 54,
+   "desc": "red+neg 6sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff9060",
+   "linear": [
+    1.5151,
+    0.2805,
+    0.1158
+   ],
+   "oklab": [
+    0.8311,
+    0.1598,
+    0.1225
+   ],
+   "spread_dE": 0.0021
+  },
+  {
+   "recipe": 55,
+   "desc": "red+neg 7sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff8f5a",
+   "linear": [
+    1.5059,
+    0.2737,
+    0.1025
+   ],
+   "oklab": [
+    0.8272,
+    0.1596,
+    0.1261
+   ],
+   "spread_dE": 0.0055
+  },
+  {
+   "recipe": 56,
+   "desc": "red+neg 8sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff9158",
+   "linear": [
+    1.5377,
+    0.2832,
+    0.0971
+   ],
+   "oklab": [
+    0.8338,
+    0.1585,
+    0.1301
+   ],
+   "spread_dE": 0.0063
+  },
+  {
+   "recipe": 57,
+   "desc": "red+neg 10sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff9f5a",
+   "linear": [
+    1.5706,
+    0.3468,
+    0.1028
+   ],
+   "oklab": [
+    0.8576,
+    0.1421,
+    0.1352
+   ],
+   "spread_dE": 0.015
+  },
+  {
+   "recipe": 58,
+   "desc": "red+neg 12sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ff9f51",
+   "linear": [
+    1.6276,
+    0.3473,
+    0.0816
+   ],
+   "oklab": [
+    0.8632,
+    0.1443,
+    0.1441
+   ],
+   "spread_dE": 0.0056
+  },
+  {
+   "recipe": 59,
+   "desc": "red+neg 16sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffa74b",
+   "linear": [
+    1.6067,
+    0.3869,
+    0.0707
+   ],
+   "oklab": [
+    0.872,
+    0.1296,
+    0.1506
+   ],
+   "spread_dE": 0.0062
+  },
+  {
+   "recipe": 60,
+   "desc": "red+neg 20sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffb44e",
+   "linear": [
+    1.6376,
+    0.4561,
+    0.0765
+   ],
+   "oklab": [
+    0.8951,
+    0.1144,
+    0.1549
+   ],
+   "spread_dE": 0.0065
+  },
+  {
+   "recipe": 61,
+   "desc": "red+neg 24sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffb553",
+   "linear": [
+    1.6335,
+    0.4631,
+    0.0861
+   ],
+   "oklab": [
+    0.897,
+    0.1134,
+    0.1522
+   ],
+   "spread_dE": 0.0043
+  },
+  {
+   "recipe": 62,
+   "desc": "red+neg 32sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffb84f",
+   "linear": [
+    1.6261,
+    0.482,
+    0.0786
+   ],
+   "oklab": [
+    0.9011,
+    0.107,
+    0.1558
+   ],
+   "spread_dE": 0.005
+  },
+  {
+   "recipe": 63,
+   "desc": "red+neg 48sc@120Hz",
+   "n": 2,
+   "srgb_hex": "#ffc048",
+   "linear": [
+    1.7208,
+    0.5247,
+    0.0652
+   ],
+   "oklab": [
+    0.9214,
+    0.1033,
+    0.1654
+   ],
+   "spread_dE": 0.0072
+  }
+ ]
+}

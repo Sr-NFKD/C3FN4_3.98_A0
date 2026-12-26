@@ -1,0 +1,4 @@
+# camera captures / per-run data and firmware copies stay local
+runs/
+*.bin
+__pycache__/
