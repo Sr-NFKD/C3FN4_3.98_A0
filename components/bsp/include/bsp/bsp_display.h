@@ -49,6 +49,10 @@ typedef esp_err_t (*bsp_display_color_fn)(void *ctx, int y0, int recipe);
 typedef bool (*bsp_display_cancel_fn)(void);
 /** Render the factory family image (recipe -1), followed by 60 R39 masks. */
 esp_err_t bsp_display_r39(bsp_display_color_fn render, void *ctx, bsp_display_cancel_fn cancel);
+/** Restrict following bsp_display_r39() calls to recipes whose bit is set (bit n = recipe n).
+ * UINT64_MAX (default) keeps the original behaviour of running every pass, empty or not.
+ * The two factory pre-passes always run. */
+void bsp_display_r39_set_recipe_mask(uint64_t mask);
 
 #ifdef __cplusplus
 }

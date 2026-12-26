@@ -322,6 +322,7 @@ static ble_command_result_t process_uncached(ble_commands_t *commands,
     }
 
     switch (frame->type) {
+    case BLE_CMD_SET_R39_TABLE:
     case BLE_CMD_OTA_BEGIN:
     case BLE_CMD_OTA_DATA:
     case BLE_CMD_OTA_END:

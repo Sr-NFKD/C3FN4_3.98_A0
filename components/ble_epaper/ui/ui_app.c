@@ -520,15 +520,49 @@ typedef struct {
     struct tm local;
     bool time_valid;
     size_t photo_length;
+    uint8_t r39[16];
 } ui_render_ctx_t;
+
+static uint8_t s_r39_table[16] = {0,16,17,18,21,25,32,34,37,40,41,44,46,48,49,60};
+static uint8_t s_r39_flags;
+
+void ui_app_set_r39_table(const uint8_t table[16], uint8_t flags)
+{
+    for (unsigned i = 0; i < 16; ++i) s_r39_table[i] = table[i] & 63u;
+    s_r39_flags = flags;
+}
+
+void ui_app_get_r39_table(uint8_t table[16], uint8_t *flags)
+{
+    memcpy(table, s_r39_table, sizeof(s_r39_table));
+    if (flags) *flags = s_r39_flags;
+}
+
+/* Recipes referenced by the stored photo, as a 64-bit pass mask. */
+static uint64_t r39_used_mask(const ui_render_ctx_t *uc)
+{
+    uint16_t used = 0;
+    uint8_t buf[256];
+    for (size_t off = 0; off < uc->photo_length && used != 0xffffu; off += sizeof(buf)) {
+        size_t n = uc->photo_length - off;
+        if (n > sizeof(buf)) n = sizeof(buf);
+        if (photo_store_read(current.photo_slot, off, buf, n) != ESP_OK) return UINT64_MAX;
+        for (size_t i = 0; i < n; ++i) used |= (uint16_t)((1u << (buf[i] >> 4)) | (1u << (buf[i] & 15u)));
+    }
+    uint64_t mask = 0;
+    for (unsigned i = 0; i < 16; ++i) {
+        if (used & (1u << i)) mask |= 1ull << uc->r39[i];
+    }
+    return mask;
+}
 
 /* Refresh worker holds the photo mutex until all R39 passes have completed. */
 static esp_err_t draw_r39_strip(void *ctx, int y0, int recipe)
 {
-    static const uint8_t recipes[] = {0,16,17,18,21,25,32,34,37,40,41,44,46,48,49,60};
     static const uint8_t family_ink[] = {1,0,2,3};
     _Static_assert(EPD_STRIP_ROWS % 4 == 0, "R39 strips must start at a dot boundary");
     const ui_render_ctx_t *uc = ctx;
+    const uint8_t *recipes = uc->r39;
     const int dot = uc->photo_length == PHOTO_STORE_R39_BYTES ? 1 : 4;
     const size_t stride = DISPLAY_EPD_WIDTH / (dot * 2);
     uint8_t indices[DISPLAY_EPD_WIDTH / 2];
@@ -719,6 +753,8 @@ esp_err_t ui_app_render(bsp_display_cancel_fn cancel)
     if (!uc.time_valid) use_build_date(&uc.local);
     const bool use_r39 = uc.photo_length && uc.photo_length != PHOTO_STORE_BYTES &&
                          current.experimental_color_gray && bsp_display_custom_supported();
+    memcpy(uc.r39, s_r39_table, sizeof(uc.r39));
+    if (use_r39) bsp_display_r39_set_recipe_mask((s_r39_flags & UI_R39_SKIP_EMPTY) ? r39_used_mask(&uc) : UINT64_MAX);
     esp_err_t err = use_r39 ? bsp_display_r39(draw_r39_strip, &uc, cancel)
                             : epd_display(ui_draw_strip, &uc);
     if (err == ESP_OK && uc.time_valid &&

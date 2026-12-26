@@ -511,6 +511,13 @@ static esp_err_t epd_r39_pass(bsp_display_color_fn render, void *ctx, int recipe
     return epd_checked_refresh(scans, pll);
 }
 
+static uint64_t s_r39_recipe_mask = UINT64_MAX;
+
+void bsp_display_r39_set_recipe_mask(uint64_t mask)
+{
+    s_r39_recipe_mask = mask;
+}
+
 esp_err_t bsp_display_r39(bsp_display_color_fn render, void *ctx, bsp_display_cancel_fn cancel)
 {
     if (!bsp_display_custom_supported()) return ESP_ERR_NOT_SUPPORTED;
@@ -527,9 +534,12 @@ esp_err_t bsp_display_r39(bsp_display_color_fn render, void *ctx, bsp_display_ca
 
     uint8_t last_pll = 2;
     bool power_requested = false;
+    unsigned passes = 0;
+    const uint64_t recipe_mask = s_r39_recipe_mask;
     epd_custom_registers(last_pll);
     for (unsigned recipe = 1; recipe < 64 && err == ESP_OK; ++recipe) {
         if ((recipe & 15u) == 0) continue;
+        if (!((recipe_mask >> recipe) & 1u)) continue; /* no pixel uses this recipe */
         if (cancel && cancel()) {
             err = ESP_ERR_NOT_FINISHED;
             break;
@@ -550,7 +560,9 @@ esp_err_t bsp_display_r39(bsp_display_color_fn render, void *ctx, bsp_display_ca
             err = epd_power_on(EPD_READY_TIMEOUT_US);
         }
         if (err == ESP_OK) err = epd_r39_pass(render, ctx, recipe, scans, pll, cancel);
+        if (err == ESP_OK) ++passes;
         vTaskDelay(1);
     }
+    ESP_LOGI(TAG, "R39 recipe passes: %u, %s", passes, esp_err_to_name(err));
     return power_requested ? epd_finish_custom(err) : err;
 }

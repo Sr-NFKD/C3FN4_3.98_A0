@@ -79,6 +79,8 @@ esp_err_t photo_store_read(uint8_t slot, size_t offset, void *buf, size_t len)
     return ESP_OK;
 }
 
+void bsp_display_r39_set_recipe_mask(uint64_t mask) { (void)mask; }
+
 esp_err_t bsp_display_r39(bsp_display_color_fn render, void *ctx, bsp_display_cancel_fn cancel)
 {
     (void)cancel;

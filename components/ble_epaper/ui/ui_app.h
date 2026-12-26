@@ -39,4 +39,11 @@ ui_mode_t ui_app_mode(void);
 esp_err_t ui_app_render(bsp_display_cancel_fn cancel);
 esp_err_t ui_app_refresh_clock(void);
 
+/* R39 colour-gray recipe table: photo index 0..15 -> recipe 0..63.
+ * flags bit0 (UI_R39_SKIP_EMPTY): only run passes for recipes present in the photo.
+ * RAM only; reboot restores the default table with every pass enabled. */
+#define UI_R39_SKIP_EMPTY 0x01u
+void ui_app_set_r39_table(const uint8_t table[16], uint8_t flags);
+void ui_app_get_r39_table(uint8_t table[16], uint8_t *flags);
+
 #endif

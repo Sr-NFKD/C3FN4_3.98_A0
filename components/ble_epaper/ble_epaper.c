@@ -321,6 +321,23 @@ static int ble_firmware_command(void *ctx, const ble_frame_view_t *frame,
     case BLE_CMD_OTA_ABORT:
         if (frame->payload_len) return BLE_COMMAND_INVALID;
         firmware_update_abort(); return BLE_COMMAND_OK;
+    case BLE_CMD_SET_R39_TABLE: {
+        /* [16 recipe ids 0..63, flags] sets; empty payload only reads back. RAM only. */
+        if (!bsp_display_custom_supported()) return BLE_COMMAND_NOT_SUPPORTED;
+        if (frame->payload_len == 17) {
+            for (unsigned i = 0; i < 16; ++i) {
+                if (frame->payload[i] >= 64) return BLE_COMMAND_INVALID;
+            }
+            ui_app_set_r39_table(frame->payload, frame->payload[16]);
+        } else if (frame->payload_len != 0) {
+            return BLE_COMMAND_INVALID;
+        }
+        uint8_t flags = 0;
+        ui_app_get_r39_table(reply, &flags);
+        reply[16] = flags;
+        *length = 17;
+        return BLE_COMMAND_OK;
+    }
     default: return BLE_COMMAND_NOT_SUPPORTED;
     }
     if (err == ESP_OK) return BLE_COMMAND_OK;
