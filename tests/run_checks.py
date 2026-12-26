@@ -34,11 +34,16 @@ with tempfile.TemporaryDirectory(prefix='epd-protocol-check-') as directory:
         target.write_text('#include "ota_stubs.h"\n', encoding='utf-8')
     for name, files, flags in [
         ('startup', [], ['-I' + directory]),
+        ('waveform', ['../bsp/clock_waveform.c'], []),
         ('ota', ['../firmware_update/firmware_update.c'],
          ['-I' + directory, '-I' + str(root / 'tests/ota_stub'),
           '-I' + str(root / 'components/firmware_update/include')]),
         ('protocol', ['ble/ble_protocol.c', 'ble/ble_commands.c', 'ble/ble_upload.c',
                       'storage/photo_store.c', 'storage/nvs_store.c'], []),
+        ('display', ['display/rotation.c', 'display/manual_canvas.c', 'display/font_bitmap.c'],
+         ['-DESP_PLATFORM=1', '-I' + str(root / 'tests/flash_stub'),
+          '-I' + str(root / 'components/bsp/include'), '-I' + str(source / 'display'),
+          '-I' + str(source / 'storage')]),
         ('flash', ['ble/ble_protocol.c', 'storage/photo_store.c'],
          ['-DESP_PLATFORM=1', '-I' + str(root / 'tests/flash_stub')]),
     ]:

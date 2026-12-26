@@ -12,8 +12,9 @@
 static int map_point(const manual_canvas_t *canvas, int32_t x, int32_t y,
                      display_point_t *native)
 {
-    if (!canvas || !native || x < 0 || y < 0 || x >= canvas->width ||
-        y >= canvas->height) {
+    if (!canvas || !native || x < canvas->clip.x || y < canvas->clip.y ||
+        x >= canvas->clip.x + canvas->clip.width ||
+        y >= canvas->clip.y + canvas->clip.height) {
         return 0;
     }
     return display_rotation_map_point(canvas->rotation, DISPLAY_EPD_WIDTH,
@@ -28,11 +29,42 @@ int manual_canvas_init(manual_canvas_t *canvas, display_rotation_t rotation)
     }
     display_rotation_dimensions(rotation, DISPLAY_EPD_WIDTH, DISPLAY_EPD_HEIGHT,
                                 &canvas->width, &canvas->height);
-#ifdef ESP_PLATFORM
-    /* 条带缓冲为静态数组，恒可用；无需检查 epd_fb_raw。 */
-#endif
     canvas->rotation = rotation;
+    canvas->clip = (display_rect_t){0, 0, canvas->width, canvas->height};
     return canvas->width > 0 && canvas->height > 0;
+}
+
+void manual_canvas_clip_rows(manual_canvas_t *canvas, int32_t y0, int32_t rows)
+{
+    if (rows > DISPLAY_EPD_HEIGHT - y0) rows = DISPLAY_EPD_HEIGHT - y0;
+    display_point_t a, b;
+    if (rows <= 0 || !display_rotation_unmap_point(canvas->rotation,
+            DISPLAY_EPD_WIDTH, DISPLAY_EPD_HEIGHT, 0, y0, &a) ||
+        !display_rotation_unmap_point(canvas->rotation,
+            DISPLAY_EPD_WIDTH, DISPLAY_EPD_HEIGHT, DISPLAY_EPD_WIDTH - 1,
+            y0 + rows - 1, &b)) {
+        canvas->clip = (display_rect_t){0};
+        return;
+    }
+    canvas->clip = (display_rect_t){
+        .x = a.x < b.x ? a.x : b.x,
+        .y = a.y < b.y ? a.y : b.y,
+        .width = (a.x < b.x ? b.x - a.x : a.x - b.x) + 1,
+        .height = (a.y < b.y ? b.y - a.y : a.y - b.y) + 1,
+    };
+}
+
+void manual_canvas_clip_rect(manual_canvas_t *canvas, int32_t x, int32_t y,
+                             int32_t width, int32_t height)
+{
+    const int32_t right = canvas->clip.x + canvas->clip.width;
+    const int32_t bottom = canvas->clip.y + canvas->clip.height;
+    const int32_t left = x > canvas->clip.x ? x : canvas->clip.x;
+    const int32_t top = y > canvas->clip.y ? y : canvas->clip.y;
+    const int32_t end_x = x + width < right ? x + width : right;
+    const int32_t end_y = y + height < bottom ? y + height : bottom;
+    canvas->clip = (display_rect_t){left, top, end_x > left ? end_x - left : 0,
+                                   end_y > top ? end_y - top : 0};
 }
 
 void manual_canvas_clear(const manual_canvas_t *canvas, uint8_t color)
@@ -103,16 +135,18 @@ void manual_canvas_rect_fill(const manual_canvas_t *canvas, int32_t x,
     if (!canvas || width <= 0 || height <= 0) return;
     /* Clip before entering the per-pixel path; this also prevents integer
      * overflow from a malformed status rectangle. */
-    if (x < 0) {
-        width += x;
-        x = 0;
+    if (x < canvas->clip.x) {
+        width -= canvas->clip.x - x;
+        x = canvas->clip.x;
     }
-    if (y < 0) {
-        height += y;
-        y = 0;
+    if (y < canvas->clip.y) {
+        height -= canvas->clip.y - y;
+        y = canvas->clip.y;
     }
-    if (x + width > canvas->width) width = canvas->width - x;
-    if (y + height > canvas->height) height = canvas->height - y;
+    const int32_t right = canvas->clip.x + canvas->clip.width;
+    const int32_t bottom = canvas->clip.y + canvas->clip.height;
+    if (width > right - x) width = right - x;
+    if (height > bottom - y) height = bottom - y;
     if (width <= 0 || height <= 0) return;
     for (int32_t row = 0; row < height; ++row) {
         for (int32_t col = 0; col < width; ++col) {
@@ -156,6 +190,10 @@ static void draw_bitmap(const manual_canvas_t *canvas, int32_t x, int32_t y,
                         int row_bytes, uint8_t color, int scale)
 {
     if (!canvas || !rows || scale < 1) return;
+    if (x >= canvas->clip.x + canvas->clip.width || x + width * scale <= canvas->clip.x ||
+        y >= canvas->clip.y + canvas->clip.height || y + height * scale <= canvas->clip.y) {
+        return;
+    }
     for (int row = 0; row < height; ++row) {
         for (int col = 0; col < width; ++col) {
             const uint8_t value = rows[row * row_bytes + (col >> 3)];
@@ -206,9 +244,16 @@ static void draw_bitmap_resampled(const manual_canvas_t *canvas, int32_t x,
                                   int output_width, int output_height,
                                   uint8_t color)
 {
-    for (int out_y = 0; out_y < output_height; ++out_y) {
+    const int from_x = canvas->clip.x > x ? canvas->clip.x - x : 0;
+    const int from_y = canvas->clip.y > y ? canvas->clip.y - y : 0;
+    const int clip_right = canvas->clip.x + canvas->clip.width - x;
+    const int clip_bottom = canvas->clip.y + canvas->clip.height - y;
+    const int to_x = clip_right < output_width ? clip_right : output_width;
+    const int to_y = clip_bottom < output_height ? clip_bottom : output_height;
+    if (from_x >= to_x || from_y >= to_y) return;
+    for (int out_y = from_y; out_y < to_y; ++out_y) {
         const int source_y = out_y * height / output_height;
-        for (int out_x = 0; out_x < output_width; ++out_x) {
+        for (int out_x = from_x; out_x < to_x; ++out_x) {
             const int source_x = out_x * width / output_width;
             if (bitmap_pixel(source, source_row_bytes, source_x, source_y)) {
                 manual_canvas_pixel(canvas, x + out_x, y + out_y, color);
@@ -300,6 +345,35 @@ void manual_canvas_text_medium(const manual_canvas_t *canvas, int32_t x,
         }
         if (cursor_x >= canvas->width + 20) break;
     }
+}
+
+int manual_canvas_digit_advance(int height)
+{
+    return height * MANUAL_DATE_DIGIT_WIDTH / MANUAL_DATE_DIGIT_HEIGHT + height / 14;
+}
+
+int32_t manual_canvas_number(const manual_canvas_t *canvas, int32_t x,
+                             int32_t y, const char *text, int height, uint8_t color)
+{
+    if (!canvas || !text || height < 12) return x;
+    const int advance = manual_canvas_digit_advance(height);
+    const int thickness = height / 14;
+    const int width = advance - thickness;
+    for (const char *p = text; *p; ++p) {
+        if (*p >= '0' && *p <= '9') {
+            draw_bitmap_resampled(canvas, x, y, manual_font_date_digit_rows((uint8_t)(*p - '0')),
+                                   MANUAL_DATE_DIGIT_WIDTH, MANUAL_DATE_DIGIT_HEIGHT, 6,
+                                   width, height, color);
+            x += advance;
+        } else if (*p == '-') {
+            manual_canvas_rect_fill(canvas, x, y + height / 2, width / 2, thickness, color);
+            x += width * 2 / 3;
+        } else if (*p == '.') {
+            manual_canvas_rect_fill(canvas, x, y + height - thickness, thickness, thickness, color);
+            x += thickness * 3;
+        }
+    }
+    return x;
 }
 
 void manual_canvas_date_digits(const manual_canvas_t *canvas, int32_t x,

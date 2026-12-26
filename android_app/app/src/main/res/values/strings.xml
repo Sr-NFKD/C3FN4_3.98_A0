@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">墨映</string>
+    <string name="phone_time">手机时间</string>
+    <string name="seconds_test">秒钟局刷</string>
+    <string name="screen_settings">屏幕设置</string>
+    <string name="dither_upload">抖动上传</string>
     <string name="brand_tagline">把喜欢的画面，留在纸上。</string>
     <string name="theme_title">选择主题颜色</string>
     <string name="theme_current">主题 · %1$s</string>
@@ -18,11 +22,17 @@
     <string name="depth_hint">向左调浅，向右加深。全部为 100% 且关闭反转时使用所选风格的默认算法；松手后更新预览。</string>
     <string name="style_title">出图风格</string>
     <string name="style_default_hint">原图 + Atkinson 抖动，默认照片模式。</string>
+    <string-array name="image_styles">
+        <item>鎏金</item><item>质感</item><item>色阶</item><item>水墨</item>
+        <item>彩色灰阶 · 原生 1×1</item><item>彩色灰阶 · 紧凑 4×4</item>
+    </string-array>
     <string-array name="style_hints">
         <item>原图 + Atkinson 抖动，默认照片模式。</item>
         <item>高对比调色 + Atkinson 抖动，明暗更鲜明。</item>
         <item>四色直接量化，不抖动，适合色块与图案。</item>
         <item>灰阶 + Atkinson 四色量化，保留原算法的色调。</item>
+        <item>每个像素独立选用 16 种配方之一。发送时自动开启彩色灰阶，预览颜色为近似值，屏幕需多轮刷新。</item>
+        <item>每个 4×4 像素块共用一个配方，减少存储占用。发送时自动开启彩色灰阶，预览颜色为近似值。</item>
     </string-array>
     <string name="depth_reset">恢复颜色深浅默认值</string>
     <string name="red_depth">红色 · %1$d%%</string>

@@ -55,30 +55,6 @@ static bool timezone_is_valid(const uint8_t *value, size_t length)
     return true;
 }
 
-static ble_command_result_t update_config(ble_commands_t *commands,
-                                          config_mutator_t mutate,
-                                          const void *argument)
-{
-    if (!commands->persist || !mutate) return BLE_COMMAND_NOT_SUPPORTED;
-    if (commands->lock && !commands->lock(commands->ctx)) {
-        return BLE_COMMAND_STATE_ERROR;
-    }
-    nvs_store_config_t updated = *commands->config;
-    mutate(&updated, argument);
-    if (!nvs_store_config_is_valid(&updated)) {
-        if (commands->unlock) commands->unlock(commands->ctx);
-        return BLE_COMMAND_INVALID;
-    }
-    if (commands->persist(&updated) != ESP_OK) {
-        if (commands->unlock) commands->unlock(commands->ctx);
-        return BLE_COMMAND_STORAGE_ERROR;
-    }
-    *commands->config = updated;
-    if (commands->unlock) commands->unlock(commands->ctx);
-    if (commands->config_changed) commands->config_changed(commands->ctx);
-    return BLE_COMMAND_OK;
-}
-
 static void set_rotation(nvs_store_config_t *config, const void *argument)
 {
     config->rotation = *(const uint8_t *)argument;
@@ -89,9 +65,31 @@ static void set_mode(nvs_store_config_t *config, const void *argument)
     config->home_mode = *(const uint8_t *)argument;
 }
 
+static void set_display_experiments(nvs_store_config_t *config, const void *argument)
+{
+    const uint8_t *values = argument;
+    config->experimental_color_gray = values[0];
+    config->fast_calendar_clock = values[1];
+    config->clock_enabled = values[2];
+    config->clock_seconds = values[3];
+}
+
+static void set_clock_page_refresh(nvs_store_config_t *config, const void *argument)
+{
+    config->fast_clock_page = *(const uint8_t *)argument;
+}
+
 static void set_photo_slot(nvs_store_config_t *config, const void *argument)
 {
     config->current_photo_slot = *(const uint8_t *)argument;
+}
+
+static void show_committed_photo(nvs_store_config_t *config, const void *argument)
+{
+    const photo_store_info_t *photo = argument;
+    config->current_photo_slot = photo->slot;
+    config->home_mode = NVS_STORE_MODE_PHOTO;
+    if (photo->length != PHOTO_STORE_BYTES) config->experimental_color_gray = 1;
 }
 
 static void set_timezone(nvs_store_config_t *config, const void *argument)
@@ -145,11 +143,59 @@ static bool wifi_credential_bytes_valid(const uint8_t *value, size_t length,
     return true;
 }
 
+static void enable_seconds_clock(nvs_store_config_t *config, const void *unused)
+{
+    (void)unused;
+    config->home_mode = NVS_STORE_MODE_CALENDAR_CLOCK;
+    config->clock_enabled = 1;
+    config->clock_seconds = 1;
+    config->fast_calendar_clock = 1;
+}
+
 static void set_today_plan(nvs_store_config_t *config, const void *argument)
 {
     const char *plan = argument;
     memset(config->today_plan, 0, sizeof(config->today_plan));
     memcpy(config->today_plan, plan, strlen(plan));
+}
+
+static ble_command_result_t update_config(ble_commands_t *commands,
+                                          config_mutator_t mutate,
+                                          const void *argument)
+{
+    if (!commands->persist || !mutate) return BLE_COMMAND_NOT_SUPPORTED;
+    if (commands->lock && !commands->lock(commands->ctx)) {
+        return BLE_COMMAND_STATE_ERROR;
+    }
+    nvs_store_config_t updated = *commands->config;
+    mutate(&updated, argument);
+    if (!nvs_store_config_is_valid(&updated)) {
+        if (commands->unlock) commands->unlock(commands->ctx);
+        return BLE_COMMAND_INVALID;
+    }
+    if (commands->persist(&updated) != ESP_OK) {
+        if (commands->unlock) commands->unlock(commands->ctx);
+        return BLE_COMMAND_STORAGE_ERROR;
+    }
+    /* Only visible experimental settings require a new optical refresh.
+     * Ordinary operations such as PHOTO_END must still redraw the same slot. */
+    const nvs_store_config_t *previous = commands->config;
+    bool redraw = true;
+    if (mutate == set_clock_page_refresh) {
+        redraw = updated.home_mode == NVS_STORE_MODE_CLOCK &&
+                 previous->fast_clock_page != updated.fast_clock_page;
+    } else if (mutate == set_display_experiments) {
+        redraw = (updated.home_mode == NVS_STORE_MODE_PHOTO &&
+                  previous->experimental_color_gray != updated.experimental_color_gray) ||
+                 (updated.home_mode == NVS_STORE_MODE_CALENDAR_CLOCK &&
+                  (previous->clock_enabled != updated.clock_enabled ||
+                   previous->fast_calendar_clock != updated.fast_calendar_clock ||
+                   previous->clock_seconds != updated.clock_seconds));
+    }
+    *commands->config = updated;
+    if (commands->unlock) commands->unlock(commands->ctx);
+    if (redraw && commands->config_changed) commands->config_changed(commands->ctx);
+    return BLE_COMMAND_OK;
 }
 
 void ble_commands_init(ble_commands_t *commands, nvs_store_config_t *config,
@@ -176,7 +222,7 @@ void ble_commands_set_ops(ble_commands_t *commands,
 }
 
 static ble_command_result_t build_device_info(ble_commands_t *commands,
-                                              ble_command_reply_t *reply)
+                                              ble_command_reply_t *reply, bool extended)
 {
     if (!commands->ops.get_runtime_info) return BLE_COMMAND_NOT_SUPPORTED;
     nvs_store_config_t config;
@@ -194,7 +240,8 @@ static ble_command_result_t build_device_info(ble_commands_t *commands,
     /* GET_INFO v1 fixed fields followed by length-prefixed UTF-8 strings and
      * the current in-RAM upload resume state. See docs/ble_protocol.md. */
     reply->data[reply->length++] = 1u; /* info schema */
-    reply->data[reply->length++] = config.home_mode;
+    reply->data[reply->length++] = !extended && config.home_mode > NVS_STORE_MODE_STATUS
+        ? NVS_STORE_MODE_CALENDAR : config.home_mode;
     reply->data[reply->length++] = config.rotation;
     reply->data[reply->length++] = config.current_photo_slot;
     uint8_t flags = 0;
@@ -226,9 +273,22 @@ static ble_command_result_t build_device_info(ble_commands_t *commands,
                                        ? commands->upload.state.slot : 0xffu;
     append_u32(reply, commands->upload.active
                          ? commands->upload.state.photo_id : 0u);
-    append_u32(reply, commands->upload.active
-                         ? commands->upload.state.total_len : 0u);
-    append_u32(reply, ble_upload_next_offset(&commands->upload));
+    /* The original clients require 105984 bytes for any active session.
+     * Keep the session ID visible so they can abort a different image. */
+    uint32_t total = commands->upload.active ? commands->upload.state.total_len : 0u;
+    uint32_t offset = ble_upload_next_offset(&commands->upload);
+    if (!extended && commands->upload.active && total != PHOTO_STORE_BYTES) {
+        total = PHOTO_STORE_BYTES;
+        if (offset > total) offset = total;
+    }
+    append_u32(reply, total);
+    append_u32(reply, offset);
+    if (extended) {
+        reply->data[reply->length++] = config.experimental_color_gray |
+            (config.fast_calendar_clock << 1) | (config.clock_enabled << 2) |
+            (config.clock_seconds << 3) | 0x10u | (config.fast_clock_page << 5) |
+            0x40u | (commands->ops.set_unix_time ? 0x80u : 0u); /* Local mode IDs and PHOTO_END [CRC32, 01]. */
+    }
     return BLE_COMMAND_OK;
 }
 
@@ -236,7 +296,7 @@ static ble_command_result_t photo_status_to_command(int status)
 {
     switch (status) {
     case PHOTO_STORE_OK: return BLE_COMMAND_OK;
-    case PHOTO_STORE_ERR_NO_SPACE: return BLE_COMMAND_BUSY;
+    case PHOTO_STORE_ERR_NO_SPACE: return BLE_COMMAND_NO_SPACE;
     case PHOTO_STORE_ERR_IO: return BLE_COMMAND_STORAGE_ERROR;
     case PHOTO_STORE_ERR_STATE: return BLE_COMMAND_STATE_ERROR;
     case PHOTO_STORE_ERR_CRC: return BLE_COMMAND_INVALID;
@@ -271,8 +331,12 @@ static ble_command_result_t process_uncached(ble_commands_t *commands,
                                                                  reply->data, &reply->length)
             : BLE_COMMAND_NOT_SUPPORTED;
     case BLE_CMD_GET_INFO:
+        if (frame->payload_len == 1 && frame->payload[0] == 1) {
+            return commands->ops.custom_display_supported ? build_device_info(commands, reply, true)
+                                                         : BLE_COMMAND_NOT_SUPPORTED;
+        }
         if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
-        return build_device_info(commands, reply);
+        return build_device_info(commands, reply, false);
 
     case BLE_CMD_SET_ROTATION:
         if (frame->payload_len != 1 || frame->payload[0] > 3u) {
@@ -282,11 +346,30 @@ static ble_command_result_t process_uncached(ble_commands_t *commands,
 
     case BLE_CMD_SET_MODE:
         if (frame->payload_len != 1 ||
-            frame->payload[0] > NVS_STORE_MODE_STATUS) {
+            frame->payload[0] > NVS_STORE_MODE_CLOCK) {
             return BLE_COMMAND_INVALID;
         }
+        if (frame->payload[0] > NVS_STORE_MODE_STATUS && !commands->ops.custom_display_supported)
+            return BLE_COMMAND_NOT_SUPPORTED;
         return update_config(commands, set_mode, frame->payload);
 
+    case BLE_CMD_SET_DISPLAY_EXPERIMENTS:
+        if (!commands->ops.custom_display_supported) return BLE_COMMAND_NOT_SUPPORTED;
+        if (frame->payload_len != 4) return BLE_COMMAND_INVALID;
+        return update_config(commands, set_display_experiments, frame->payload);
+    case BLE_CMD_START_SECONDS_CLOCK: {
+        if (!commands->ops.custom_display_supported || !commands->ops.set_unix_time)
+            return BLE_COMMAND_NOT_SUPPORTED;
+        if (frame->payload_len != 4) return BLE_COMMAND_INVALID;
+        uint32_t seconds = read_le32(frame->payload);
+        if (seconds < 1000000000u) return BLE_COMMAND_INVALID;
+        if (commands->ops.set_unix_time(seconds) != 0) return BLE_COMMAND_STATE_ERROR;
+        return update_config(commands, enable_seconds_clock, NULL);
+    }
+    case BLE_CMD_SET_CLOCK_PAGE_REFRESH:
+        if (!commands->ops.custom_display_supported) return BLE_COMMAND_NOT_SUPPORTED;
+        if (frame->payload_len != 1) return BLE_COMMAND_INVALID;
+        return update_config(commands, set_clock_page_refresh, frame->payload);
     case BLE_CMD_REFRESH:
         if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
         if (!commands->ops.request_refresh) return BLE_COMMAND_NOT_SUPPORTED;
@@ -386,9 +469,12 @@ static ble_command_result_t process_uncached(ble_commands_t *commands,
             .crc32 = read_le32(frame->payload + 9),
         };
         if (begin.slot >= PHOTO_STORE_SLOT_COUNT ||
-            begin.total_len != PHOTO_STORE_BYTES) {
+            (begin.total_len != PHOTO_STORE_BYTES && begin.total_len != PHOTO_STORE_R39_BYTES &&
+             begin.total_len != PHOTO_STORE_R39_LEGACY_BYTES)) {
             return BLE_COMMAND_INVALID;
         }
+        if (begin.total_len != PHOTO_STORE_BYTES && !commands->ops.custom_display_supported)
+            return BLE_COMMAND_NOT_SUPPORTED;
         if (commands->upload.active) {
             const photo_store_upload_t *active = &commands->upload.state;
             if (active->photo_id != begin.photo_id || active->slot != begin.slot ||
@@ -421,10 +507,10 @@ static ble_command_result_t process_uncached(ble_commands_t *commands,
     }
 
     case BLE_CMD_PHOTO_END: {
-        if (frame->payload_len != 4 || !commands->upload.active) {
-            return frame->payload_len != 4 ? BLE_COMMAND_INVALID :
-                                            BLE_COMMAND_STATE_ERROR;
-        }
+        const bool show_photo = frame->payload_len == 5 && frame->payload[4] == 1;
+        if (frame->payload_len != 4 && !show_photo) return BLE_COMMAND_INVALID;
+        if (show_photo && !commands->ops.custom_display_supported) return BLE_COMMAND_NOT_SUPPORTED;
+        if (!commands->upload.active) return BLE_COMMAND_STATE_ERROR;
         photo_store_info_t info = {0};
         const uint32_t crc32 = read_le32(frame->payload);
         const int status = ble_upload_end(&commands->upload, crc32, &info);
@@ -432,8 +518,9 @@ static ble_command_result_t process_uncached(ble_commands_t *commands,
             ble_upload_abort(&commands->upload);
             return photo_status_to_command(status);
         }
-        const ble_command_result_t config_status = update_config(
-            commands, set_photo_slot, &info.slot);
+        const ble_command_result_t config_status = show_photo
+            ? update_config(commands, show_committed_photo, &info)
+            : update_config(commands, set_photo_slot, &info.slot);
         if (config_status != BLE_COMMAND_OK) return config_status;
         reply->data[reply->length++] = info.slot;
         append_u32(reply, info.photo_id);

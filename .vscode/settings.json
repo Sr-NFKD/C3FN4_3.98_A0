@@ -35,5 +35,5 @@
   ],
   "idf.flashType": "UART",
   "idf.portWin": "COM18",
-  "idf.port": "COM29"
+  "idf.port": "COM5"
 }

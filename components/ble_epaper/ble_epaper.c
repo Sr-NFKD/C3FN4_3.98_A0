@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <sys/time.h>
 
 #include "esp_chip_info.h"
 #include "esp_flash.h"
@@ -51,11 +52,12 @@ static SemaphoreHandle_t s_display_mutex;
 static SemaphoreHandle_t s_config_mutex;
 static volatile uint8_t s_display_state;
 static volatile uint8_t s_display_error;
-static uint32_t s_refresh_requested, s_refresh_completed;
+static uint32_t s_refresh_requested, s_refresh_completed, s_rendering_generation;
 static uint32_t s_photo_received, s_photo_crc;
 static SemaphoreHandle_t s_photo_mutex;
 static unsigned s_startup_clear_count;
 static atomic_uint s_connection_epoch;
+static atomic_uint s_extended_status_epoch = UINT32_MAX;
 static atomic_bool s_abort_firmware;
 
 static void network_event_handler(void *arg, esp_event_base_t event_base,
@@ -101,6 +103,12 @@ static void weather_task(void *arg);
 static bool start_weather_task(void);
 static int weather_request_enqueue(void *ctx);
 static int ble_runtime_info(void *ctx, ble_runtime_info_t *info);
+static int ble_set_unix_time(uint32_t seconds)
+{
+    const struct timeval now = {.tv_sec = (time_t)seconds};
+    return settimeofday(&now, NULL);
+}
+
 static int ble_request_refresh(void *ctx, uint32_t reason, bool force);
 static int ble_apply_wifi_credentials(void *ctx);
 static esp_err_t weather_http_event(esp_http_client_event_t *event);
@@ -153,10 +161,12 @@ esp_err_t ble_epaper_start(unsigned startup_clear_count)
                      app_config_lock, app_config_unlock, ble_config_changed,
                      s_config_mutex);
     const ble_commands_ops_t ops = {
+        .custom_display_supported = bsp_display_custom_supported(),
         .get_runtime_info = ble_runtime_info,
         .request_refresh = ble_request_refresh,
         .apply_wifi_credentials = ble_apply_wifi_credentials,
         .request_weather_refresh = weather_request_enqueue,
+        .set_unix_time = ble_set_unix_time,
         .firmware_command = ble_firmware_command,
     };
     ble_commands_set_ops(&s_ble_commands, &ops);
@@ -179,7 +189,11 @@ void ble_epaper_read_status(uint8_t out[20])
     out[0] = 1;
     out[1] = s_refresh_completed != s_refresh_requested ? 2 : s_display_state;
     out[2] = s_display_error;
-    uint32_t fields[] = {s_photo_received, PHOTO_STORE_BYTES, s_photo_crc};
+    /* Original mini-programs use this length as a panel compatibility check. */
+    const bool extended = atomic_load(&s_extended_status_epoch) == atomic_load(&s_connection_epoch);
+    const uint32_t received = !extended && s_photo_received > PHOTO_STORE_BYTES ?
+                              PHOTO_STORE_BYTES : s_photo_received;
+    uint32_t fields[] = {received, PHOTO_STORE_BYTES, s_photo_crc};
     memcpy(out + 4, fields, 8);
     out[12] = 768 & 255; out[13] = 768 >> 8;
     out[14] = 552 & 255; out[15] = 552 >> 8;
@@ -197,9 +211,15 @@ static bool submit_refresh(uint32_t reason, bool force)
     xSemaphoreTake(s_config_mutex, portMAX_DELAY);
     const uint32_t automatic = REFRESH_REASON_BOOT | REFRESH_REASON_AUTO_TIMER |
                                REFRESH_REASON_NTP_SYNC | REFRESH_REASON_WEATHER;
-    if (s_app_state.config.home_mode == NVS_STORE_MODE_PHOTO && !(reason & ~automatic)) {
+    const bool photo_background = s_app_state.config.home_mode == NVS_STORE_MODE_PHOTO &&
+                                  !(reason & ~automatic);
+    const bool clock_background = s_app_state.config.home_mode == NVS_STORE_MODE_CLOCK &&
+                                  s_display_state != 4 &&
+                                  s_app_state.config.fast_clock_page &&
+                                  !(reason & ~(REFRESH_REASON_WEATHER | REFRESH_REASON_AUTO_TIMER));
+    if (photo_background || clock_background) {
         xSemaphoreGive(s_config_mutex);
-        return true; /* Background updates do not change a saved photo. */
+        return true;
     }
     bool queued = refresh_queue_submit(s_refresh_queue, &item);
     if (queued) { ++s_refresh_requested; s_display_error = 0; }
@@ -266,7 +286,7 @@ static void ble_rx_enqueue_frame(const ble_frame_view_t *frame, void *ctx)
     }
 }
 
-static uint32_t ota_read32(const uint8_t *p)
+static uint32_t read_le32(const uint8_t *p)
 {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
@@ -280,7 +300,7 @@ static int ble_firmware_command(void *ctx, const ble_frame_view_t *frame,
     switch (frame->type) {
     case BLE_CMD_OTA_BEGIN:
         if (frame->payload_len != 8) return BLE_COMMAND_INVALID;
-        err = firmware_update_begin(ota_read32(frame->payload), ota_read32(frame->payload + 4));
+        err = firmware_update_begin(read_le32(frame->payload), read_le32(frame->payload + 4));
         if (err == ESP_OK) {
             ble_upload_abort(&s_ble_commands.upload);
             response[0] = firmware_update_received(); response[1] = firmware_update_capacity();
@@ -289,7 +309,7 @@ static int ble_firmware_command(void *ctx, const ble_frame_view_t *frame,
         break;
     case BLE_CMD_OTA_DATA:
         if (frame->payload_len <= 4) return BLE_COMMAND_INVALID;
-        err = firmware_update_write(ota_read32(frame->payload), frame->payload + 4, frame->payload_len - 4);
+        err = firmware_update_write(read_le32(frame->payload), frame->payload + 4, frame->payload_len - 4);
         if (err == ESP_OK) {
             response[0] = firmware_update_received(); memcpy(reply, response, 4); *length = 4;
         }
@@ -318,10 +338,8 @@ static void ble_command_task(void *arg)
         bool have_frame = xQueueReceive(s_ble_frame_queue, &workspace->queued, pdMS_TO_TICKS(250)) == pdTRUE;
         if (atomic_exchange(&s_abort_firmware, false)) {
             firmware_update_abort();
-            for (size_t i = 0; i < BLE_COMMAND_REPLAY_CACHE_SIZE; ++i) {
-                ble_command_cache_entry_t *entry = &s_ble_commands.replay_cache[i];
-                if (entry->type >= BLE_CMD_OTA_BEGIN && entry->type <= BLE_CMD_OTA_ABORT) entry->valid = false;
-            }
+            /* Sequence numbers and client capabilities are scoped to the connection. */
+            memset(s_ble_commands.replay_cache, 0, sizeof(s_ble_commands.replay_cache));
         }
         (void)firmware_update_active(); /* Expire abandoned uploads on this owner task. */
         if (!have_frame || workspace->queued.connection_epoch != atomic_load(&s_connection_epoch)) continue;
@@ -348,9 +366,13 @@ static void ble_command_task(void *arg)
         const ble_command_result_t command_status = photo_locked && !ota_busy
             ? ble_commands_process_ex(&s_ble_commands, &request, &workspace->reply)
             : BLE_COMMAND_BUSY;
+        if (request.type == BLE_CMD_GET_INFO && request.payload_len == 1 &&
+            command_status == BLE_COMMAND_OK) {
+            atomic_store(&s_extended_status_epoch, workspace->queued.connection_epoch);
+        }
         if (request.type == BLE_CMD_PHOTO_END && command_status == BLE_COMMAND_OK) {
             xSemaphoreTake(s_config_mutex, portMAX_DELAY);
-            s_photo_received = PHOTO_STORE_BYTES;
+            s_photo_received = read_le32(workspace->reply.data + 5);
             memcpy(&s_photo_crc, request.payload, 4);
             xSemaphoreGive(s_config_mutex);
         }
@@ -397,11 +419,12 @@ static int ble_runtime_info(void *ctx, ble_runtime_info_t *info)
     if (!app_config_lock(s_config_mutex)) return -1;
     const bool wifi_credentials_present =
         wifi_manager_has_credentials(&s_app_state.config);
+    const bool ntp_synced = s_app_state.ntp_synced;
     app_config_unlock(s_config_mutex);
     *info = (ble_runtime_info_t){
         .wifi_connected = s_app_state.wifi_connected,
         .wifi_credentials_present = wifi_credentials_present,
-        .ntp_synced = ntp_manager_is_synced(&s_ntp_manager),
+        .ntp_synced = ntp_synced,
         .weather_valid = s_weather_client.last.valid,
         .weather_stale = s_weather_client.last.stale,
         .wifi_tx_power_qdbm = wifi_manager_effective_tx_power_qdbm(),
@@ -472,6 +495,14 @@ static int weather_request_enqueue(void *ctx)
     return xQueueSend(s_weather_request_queue, &request, 0) == pdTRUE ? 0 : -1;
 }
 
+static bool display_refresh_superseded(void)
+{
+    xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+    const bool superseded = s_rendering_generation != s_refresh_requested;
+    xSemaphoreGive(s_config_mutex);
+    return superseded;
+}
+
 static void refresh_task(void *arg)
 {
     (void)arg;
@@ -503,18 +534,35 @@ static void refresh_task(void *arg)
     }
     refresh_queue_item_t item;
     while (true) {
-        if (!refresh_queue_receive(s_refresh_queue, &item, 1000)) continue;
+        struct timeval now;
+        gettimeofday(&now, NULL);
+        const uint32_t tick_wait_ms = 1000u - (unsigned)now.tv_usec / 1000u;
+        if (!refresh_queue_receive(s_refresh_queue, &item, tick_wait_ms + portTICK_PERIOD_MS - 1)) {
+            /* All panel operations run on this worker. A tick may run only
+             * after a successful full render established the clock history. */
+            esp_err_t tick_err = ui_app_refresh_clock();
+            if (tick_err != ESP_OK) {
+                xSemaphoreTake(s_config_mutex, portMAX_DELAY);
+                s_display_state = 4;
+                s_display_error = 5;
+                xSemaphoreGive(s_config_mutex);
+                ESP_LOGE(TAG, "clock refresh failed: %s", esp_err_to_name(tick_err));
+            }
+            continue;
+        }
         xSemaphoreTake(s_config_mutex, portMAX_DELAY);
         refresh_queue_item_t extra;
         while (refresh_queue_receive(s_refresh_queue, &extra, 0)) {
             item.reason_mask |= extra.reason_mask;
             item.force = item.force || extra.force;
         }
-        const uint32_t rendering_generation = s_refresh_requested;
+        s_rendering_generation = s_refresh_requested;
         xSemaphoreGive(s_config_mutex);
         nvs_store_config_t ui_config;
+        bool ntp_synced = false;
         if (app_config_lock(s_config_mutex)) {
             ui_config = s_app_state.config;
+            ntp_synced = s_app_state.ntp_synced;
             app_config_unlock(s_config_mutex);
         } else {
             nvs_store_config_defaults(&ui_config);
@@ -524,9 +572,14 @@ static void refresh_task(void *arg)
             .photo_slot = ui_config.current_photo_slot,
             .rotation = ui_config.rotation,
             .wifi_connected = s_app_state.wifi_connected,
-            .ntp_synced = ntp_manager_is_synced(&s_ntp_manager),
+            .ntp_synced = ntp_synced,
             .weather_stale = s_app_state.weather_stale,
             .temperature_c10 = s_app_state.weather_temperature_c10,
+            .clock_enabled = ui_config.clock_enabled,
+            .clock_seconds = ui_config.clock_seconds,
+            .experimental_color_gray = ui_config.experimental_color_gray,
+            .fast_calendar_clock = ui_config.fast_calendar_clock,
+            .fast_clock_page = ui_config.fast_clock_page,
         };
         if (s_weather_client.last.valid) {
             strlcpy(ui_state.weather_summary, s_weather_client.last.summary,
@@ -542,15 +595,18 @@ static void refresh_task(void *arg)
         s_display_state = 2;
         xSemaphoreGive(s_config_mutex);
         ui_app_set_state(&ui_state);
-        int result = ui_app_render();   /* 内部已包含条带流式 epd_display */
+        esp_err_t result = ui_app_render(display_refresh_superseded);
         xSemaphoreGive(s_display_mutex);
         xSemaphoreGive(s_photo_mutex);
         xSemaphoreTake(s_config_mutex, portMAX_DELAY);
-        s_refresh_completed = rendering_generation;
-        s_display_state = result == 0 ? 3 : 4;
-        s_display_error = result == 0 ? 0 : 5;
+        s_refresh_completed = s_rendering_generation;
+        const bool superseded = result == ESP_ERR_NOT_FINISHED &&
+                                s_refresh_completed != s_refresh_requested;
+        s_display_state = superseded ? 2 : result == ESP_OK ? 3 : 4;
+        s_display_error = result == ESP_OK || superseded ? 0 : 5;
         xSemaphoreGive(s_config_mutex);
-        if (result != 0) ESP_LOGE(TAG, "queued EPD refresh failed: %d", result);
+        if (result != ESP_OK && result != ESP_ERR_NOT_FINISHED)
+            ESP_LOGE(TAG, "queued EPD refresh failed: %s", esp_err_to_name(result));
     }
 }
 
@@ -598,12 +654,16 @@ static void ntp_monitor_task(void *arg)
     (void)arg;
     int64_t next_refresh = esp_timer_get_time() + 900000000LL;
     while (true) {
-        if (!s_ntp_refresh_sent && ntp_manager_is_synced(&s_ntp_manager)) {
-            s_ntp_refresh_sent = true;
+        /* IDF's sync_wait consumes a binary semaphore. Only this task takes
+         * that event; GET_INFO and the renderer read the latched result. */
+        if (!s_app_state.ntp_synced && ntp_manager_is_synced(&s_ntp_manager)) {
+            xSemaphoreTake(s_config_mutex, portMAX_DELAY);
             s_app_state.ntp_synced = true;
+            xSemaphoreGive(s_config_mutex);
             ESP_LOGI(TAG, "first NTP sync complete");
-            submit_refresh(REFRESH_REASON_NTP_SYNC, true);
         }
+        if (s_app_state.ntp_synced && !s_ntp_refresh_sent)
+            s_ntp_refresh_sent = submit_refresh(REFRESH_REASON_NTP_SYNC, true);
         if (esp_timer_get_time() >= next_refresh) {
             xSemaphoreTake(s_config_mutex, portMAX_DELAY);
             uint32_t interval = s_app_state.config.auto_refresh_interval_sec;

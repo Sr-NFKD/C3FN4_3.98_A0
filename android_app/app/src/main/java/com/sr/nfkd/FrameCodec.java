@@ -1,6 +1,12 @@
 package com.sr.nfkd;
 
 final class FrameCodec {
+    static final int MODE_R39_NATIVE = 4, MODE_R39_COMPACT = 5;
+    static int uploadStyle(int selected, boolean gray) {
+        if (gray) return selected == MODE_R39_COMPACT ? MODE_R39_COMPACT : MODE_R39_NATIVE;
+        if (selected == ReinkRaster.MODE_TEXTURE || selected == ReinkRaster.MODE_INK) return selected;
+        return ReinkRaster.MODE_GOLD;
+    }
     // Transport/preview colours; ReinkRaster uses its own screen palette for matching.
     static final int[] COLORS = {0xff000000, 0xffffffff, 0xffffff00, 0xffff0000};
     static byte[] encode(int[] pixels, int width, int height, boolean dither, boolean invert) {
@@ -15,7 +21,7 @@ final class FrameCodec {
                          int redDepth, int blackDepth, int yellowDepth) {
         if (pixels == null || width <= 0 || height <= 0 || (long)width * height != pixels.length
                 || (pixels.length & 3) != 0) throw new IllegalArgumentException("图片尺寸错误");
-        if (mode < 0 || mode >= ReinkRaster.MODES.length)
+        if (mode < 0 || mode > MODE_R39_COMPACT)
             throw new IllegalArgumentException("图片风格错误");
         if (redDepth < 0 || redDepth > 200 || blackDepth < 0 || blackDepth > 200
                 || yellowDepth < 0 || yellowDepth > 200)
@@ -38,6 +44,8 @@ final class FrameCodec {
                         | (channel(g - black - red) << 8) | channel(b - black - red - yellow);
             }
         }
+        if (mode >= MODE_R39_NATIVE)
+            return R39Photo.encode(source, pixels, width, height, mode == MODE_R39_NATIVE ? 1 : 4);
         byte[] codes = ReinkRaster.quantize(source, width, height, mode);
         byte[] packed = new byte[pixels.length / 4];
         for (int i = 0; i < pixels.length; i++) {

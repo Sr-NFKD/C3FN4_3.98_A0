@@ -5,6 +5,15 @@ import java.util.Arrays;
 import static org.junit.Assert.*;
 
 public class ReinkRasterTest {
+    @Test public void uploadChoiceUsesDitheringAndKeepsCompactGrayWhenSelected() {
+        int[] normal = {ReinkRaster.MODE_GOLD, ReinkRaster.MODE_TEXTURE, ReinkRaster.MODE_GOLD,
+                ReinkRaster.MODE_INK, ReinkRaster.MODE_GOLD, ReinkRaster.MODE_GOLD};
+        for (int selected = 0; selected < normal.length; selected++) {
+            assertEquals(normal[selected], FrameCodec.uploadStyle(selected, false));
+            assertEquals(selected == FrameCodec.MODE_R39_COMPACT ? FrameCodec.MODE_R39_COMPACT : FrameCodec.MODE_R39_NATIVE,
+                    FrameCodec.uploadStyle(selected, true));
+        }
+    }
     @Test public void allStylesMatchUpstreamGoldenImages() throws Exception {
         // Generated from upstream blob 0566be301c9b14121c192c59627379c556c0f737.
         String[] hashes = {
@@ -48,7 +57,7 @@ public class ReinkRasterTest {
     }
 
     @Test public void invalidModesAndDimensionsAreRejected() {
-        assertThrows(IllegalArgumentException.class, () -> FrameCodec.encode(new int[4], 4, 1, 4, false, 100, 100, 100));
+        assertThrows(IllegalArgumentException.class, () -> FrameCodec.encode(new int[4], 4, 1, 6, false, 100, 100, 100));
         assertThrows(IllegalArgumentException.class, () -> FrameCodec.encode(new int[4], Integer.MAX_VALUE, 4, 0, false, 100, 100, 100));
     }
 }

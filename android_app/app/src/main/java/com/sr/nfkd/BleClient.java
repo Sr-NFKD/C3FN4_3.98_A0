@@ -34,6 +34,10 @@ final class BleClient {
     private boolean writeComplete;
     private boolean committed;
     private boolean showCompletion;
+    private int lastDisplayState;
+    private boolean wifiSettingsSaved;
+    private boolean extendedInfo = true;
+    private static final long REFRESH_TIMEOUT_MS = 15 * 60_000L;
     private EpaperProtocol.Packet response;
     private EpaperProtocol.Info info;
     private long transferDeadline, refreshDeadline;
@@ -42,6 +46,7 @@ final class BleClient {
     private final Runnable retryBusy = () -> request(command, commandPayload);
 
     BleClient(Context context, Listener listener) { this.context = context; this.listener = listener; }
+    EpaperProtocol.Info deviceInfo() { return info; }
     private void report(String message, int progress) {
         listener.onState(message, phase.equals("ready"),
                 !phase.equals("ready") && !phase.equals("offline"), progress);
@@ -69,14 +74,19 @@ final class BleClient {
         if (old != null) { old.disconnect(); old.close(); }
         phase = "offline"; control = data = notify = status = null;
         encoded = null; response = null; info = null; mtu = 23; stream.reset();
-        showCompletion = false; firmware = null;
+        showCompletion = false; wifiSettingsSaved = false; firmware = null; extendedInfo = true;
+        commandPayload = null;
+        lastDisplayState = 0;
         // Keep the local image and photo ID for PHOTO_BEGIN after reconnection.
         report("未连接设备", 0);
     }
     private void fail(String message) { disconnect(); report(message, 0); }
     void send(byte[] bytes) {
         if (!phase.equals("ready")) return;
-        if (bytes.length != EpaperProtocol.FRAME_SIZE) { report("图片帧大小错误", 0); return; }
+        if (!EpaperProtocol.validFrameLength(bytes.length)) { report("图片帧大小错误", 0); return; }
+        if (EpaperProtocol.isR39(bytes.length) && (info == null || info.settings < 0)) {
+            report("当前固件仅支持四色。请更新固件，或选择前四种出图风格。", 0); return;
+        }
         if (frame == null || !Arrays.equals(frame, bytes)) {
             frame = bytes.clone(); photoId = new java.util.Random().nextInt();
             committed = false;
@@ -88,10 +98,55 @@ final class BleClient {
         if (info != null && info.uploadActive && info.photoId != photoId) {
             phase = "abort"; report("正在取消上一次未完成上传…", 0);
             request(EpaperProtocol.PHOTO_ABORT, new byte[0]);
-        } else selectPhotoMode();
+        } else preparePhoto();
     }
     void clear() {
         byte[] white = new byte[EpaperProtocol.FRAME_SIZE]; Arrays.fill(white, (byte)0x55); send(white);
+    }
+    private void readInfo() {
+        phase = "initial";
+        request(EpaperProtocol.GET_INFO, extendedInfo ? new byte[]{1} : new byte[0]);
+    }
+    private void reportReady(String message, int percent) {
+        phase = "ready";
+        report(wifiSettingsSaved ? "Wi-Fi 配置已保存，设备将连接网络并自动校时" : message,
+                wifiSettingsSaved ? 0 : percent);
+        wifiSettingsSaved = false; showCompletion = false;
+    }
+    void setDisplay(int type, byte[] payload) {
+        if (!phase.equals("ready") || info == null || info.settings < 0) return;
+        transferDeadline = SystemClock.elapsedRealtime() + 30_000;
+        phase = "display-setting"; report("正在更新屏幕设置…", 0); request(type, payload);
+    }
+    void startSecondsClock() {
+        if (!phase.equals("ready") || info == null || info.settings < 0) return;
+        if ((info.settings & EpaperProtocol.PHONE_CLOCK) != 0) {
+            byte[] timestamp = EpaperProtocol.buffer(4).putInt((int)(System.currentTimeMillis() / 1000L)).array();
+            setDisplay(EpaperProtocol.START_SECONDS_CLOCK, timestamp);
+            return;
+        }
+        int flags = info.settings | EpaperProtocol.CALENDAR_FAST | EpaperProtocol.CLOCK | EpaperProtocol.SECONDS;
+        if (flags != info.settings) {
+            transferDeadline = SystemClock.elapsedRealtime() + 30_000;
+            phase = "seconds-options";
+            report("正在开启墨水屏秒钟局刷…", 0);
+            request(EpaperProtocol.SET_DISPLAY_EXPERIMENTS, EpaperProtocol.displayOptions(flags));
+        } else if (info.mode != secondsClockMode()) {
+            setDisplay(EpaperProtocol.SET_MODE, new byte[]{secondsClockMode()});
+        } else if (lastDisplayState != 3) {
+            setDisplay(EpaperProtocol.REFRESH, new byte[0]);
+        } else {
+            report("秒钟局刷已开启，设备校时后按秒更新", 0);
+        }
+    }
+    private byte secondsClockMode() { return (byte)(info.canShowAtCommit() ? 4 : 2); }
+    private void preparePhoto() {
+        if (info != null && info.canShowAtCommit()) {
+            begin(); // The new photo, frame mode and R39 setting are displayed together at commit.
+        } else if (EpaperProtocol.isR39(frame.length) && (info.settings & EpaperProtocol.GRAY) == 0) {
+            phase = "enable-gray"; report("正在启用彩色灰阶…", 0);
+            request(EpaperProtocol.SET_DISPLAY_EXPERIMENTS, EpaperProtocol.displayOptions(info.settings | EpaperProtocol.GRAY));
+        } else selectPhotoMode();
     }
     void updateFirmware(byte[] bytes) {
         if (!phase.equals("ready")) { report("请先连接设备并等待当前操作完成", 0); return; }
@@ -148,6 +203,21 @@ final class BleClient {
         byte[] payload = response.payload; encoded = null; response = null;
         if (payload.length == 0) { fail("设备响应不完整"); return; }
         int result = payload[0] & 255;
+        if (phase.equals("initial") && extendedInfo && (result == 1 || result == 4)) {
+            extendedInfo = false; readInfo(); return;
+        }
+        if (phase.equals("begin") && frame != null && EpaperProtocol.isR39(frame.length)
+                && (result == 6 || result == 4 || result == 1)) {
+            phase = "ready";
+            report(frame.length == EpaperProtocol.R39_SIZE
+                    ? "设备空间不足或不支持原生灰阶。请选择「彩色灰阶 · 紧凑 4×4」后重新发送。"
+                    : "设备无法接收紧凑灰阶，请检查固件或选择四色风格。", 0);
+            return;
+        }
+        if (result == 5 && (phase.equals("display-setting") || phase.equals("seconds-options"))
+                && SystemClock.elapsedRealtime() < transferDeadline) {
+            handler.postDelayed(retryBusy, 500); return;
+        }
         if (result == 5 && (frame != null || firmware != null) && SystemClock.elapsedRealtime() < transferDeadline) {
             report("设备忙，正在等待继续上传…", offset * 100 / (firmware != null ? firmware.length : frame.length));
             handler.postDelayed(retryBusy, 500); return; // Busy retries need a NEW sequence.
@@ -162,8 +232,25 @@ final class BleClient {
             if (phase.equals("initial")) {
                 info = new EpaperProtocol.Info(payload);
                 if (status != null) readStatus();
-                else { phase = "ready"; report("已连接 · EPD-Calendar", 0); }
-            } else if (phase.equals("abort")) selectPhotoMode();
+                else {
+                    reportReady(showCompletion ? "图片已保存，设备已安排刷新" : "已连接 · EPD-Calendar",
+                            showCompletion ? 100 : 0);
+                }
+            } else if (phase.equals("abort")) preparePhoto();
+            else if (phase.equals("enable-gray")) selectPhotoMode();
+            else if (phase.equals("seconds-options")) {
+                if (info.mode == secondsClockMode()) readInfo();
+                else {
+                    phase = "display-setting";
+                    request(EpaperProtocol.SET_MODE, new byte[]{secondsClockMode()});
+                }
+            } else if (phase.equals("display-setting")) {
+                if (command == EpaperProtocol.WIFI_SET_CREDENTIALS) {
+                    Arrays.fill(commandPayload, (byte)0); wifiSettingsSaved = true;
+                    report("Wi-Fi 配置已保存，正在读取设备状态…", 0);
+                }
+                readInfo();
+            }
             else if (phase.equals("mode")) begin();
             else if (phase.equals("ota-begin")) {
                 if (payload.length != 9 || EpaperProtocol.readInt(payload, 1) != 0 ||
@@ -203,14 +290,11 @@ final class BleClient {
                 if (payload.length != 10 || (payload[1] & 255) != slot ||
                         EpaperProtocol.readInt(payload, 2) != photoId || EpaperProtocol.readInt(payload, 6) != frame.length)
                     throw new IllegalArgumentException("设备提交结果不匹配");
-                info = null;
                 committed = true;
                 if (status == null) {
-                    frame = null; phase = "ready";
-                    committed = false;
-                    report("图片已保存，设备已安排刷新", 100);
+                    frame = null; committed = false; showCompletion = true; readInfo();
                 } else {
-                    phase = "wait"; refreshDeadline = SystemClock.elapsedRealtime() + 240000; readStatus();
+                    phase = "wait"; refreshDeadline = SystemClock.elapsedRealtime() + REFRESH_TIMEOUT_MS; readStatus();
                 }
             }
         } catch (IllegalArgumentException e) { fail(e.getMessage()); }
@@ -218,7 +302,7 @@ final class BleClient {
     private void sendNext() {
         if (offset == frame.length) {
             phase = "commit"; report("图片已传完，正在校验并保存…", 100);
-            request(EpaperProtocol.PHOTO_END, EpaperProtocol.buffer(4).putInt((int)EpaperProtocol.crc32(frame)).array());
+            request(EpaperProtocol.PHOTO_END, EpaperProtocol.end(frame, info != null && info.canShowAtCommit()));
         } else {
             phase = "data"; byte[] packet = EpaperProtocol.chunk(frame, offset, mtu);
             pendingSize = packet.length - 4; request(EpaperProtocol.PHOTO_DATA, packet);
@@ -232,10 +316,11 @@ final class BleClient {
     private void acceptStatus(byte[] value) {
         try {
             EpaperProtocol.Status device = new EpaperProtocol.Status(value);
+            lastDisplayState = device.state;
             if (device.state == 4) {
                 frame = null; phase = "ready"; report("屏幕刷新失败，可以重新发送", 0);
             } else if (device.state == 2) {
-                if (!phase.equals("wait")) refreshDeadline = SystemClock.elapsedRealtime() + 240000;
+                if (!phase.equals("wait")) refreshDeadline = SystemClock.elapsedRealtime() + REFRESH_TIMEOUT_MS;
                 phase = "wait"; report("墨水屏正在刷新，请等待完成…", 100);
                 if (SystemClock.elapsedRealtime() > refreshDeadline) { fail("屏幕刷新超时"); return; }
                 handler.postDelayed(poll, 1000);
@@ -246,13 +331,11 @@ final class BleClient {
                 }
                 if (committed) { frame = null; committed = false; }
                 showCompletion = true;
-                phase = "initial"; request(EpaperProtocol.GET_INFO, new byte[0]);
+                readInfo();
                 report("刷新完成，正在读取设备信息…", 100);
             } else {
-                phase = "ready";
-                report(showCompletion ? "刷新完成，可以发送下一张图片" : "已连接 · 768 × 552 四色墨水屏",
+                reportReady(showCompletion ? "刷新完成，可以发送下一张图片" : "已连接 · 768 × 552 四色墨水屏",
                         showCompletion ? 100 : 0);
-                showCompletion = false;
             }
         } catch (IllegalArgumentException e) { fail(e.getMessage()); }
     }
@@ -298,14 +381,14 @@ final class BleClient {
                 handler.removeCallbacks(timeout);
                 if (result != BluetoothGatt.GATT_SUCCESS) { fail("通知订阅失败"); return; }
                 phase = "mtu"; armTimeout();
-                if (!source.requestMtu(517)) { phase = "initial"; request(EpaperProtocol.GET_INFO, new byte[0]); }
+                if (!source.requestMtu(517)) readInfo();
             });
         }
         @Override public void onMtuChanged(BluetoothGatt source, int size, int result) {
             handler.post(() -> {
                 if (source != gatt || !phase.equals("mtu")) return;
                 handler.removeCallbacks(timeout); mtu = result == BluetoothGatt.GATT_SUCCESS ? Math.max(23, size) : 23;
-                phase = "initial"; request(EpaperProtocol.GET_INFO, new byte[0]);
+                readInfo();
             });
         }
         @Override public void onCharacteristicWrite(BluetoothGatt source, BluetoothGattCharacteristic ch, int result) {

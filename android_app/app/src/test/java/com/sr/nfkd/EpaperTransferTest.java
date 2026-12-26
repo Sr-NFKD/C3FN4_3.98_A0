@@ -9,6 +9,68 @@ import java.util.zip.CRC32;
 import static org.junit.Assert.*;
 
 public class EpaperTransferTest {
+    @Test public void clockWifiUsesUtf8ByteLengthsAndAcceptsOpenNetworks() {
+        assertArrayEquals(new byte[]{3, 0, 'E', 'P', 'D'}, EpaperProtocol.wifiCredentials("EPD", ""));
+        byte[] wifi = EpaperProtocol.wifiCredentials("设备", "密 码");
+        assertEquals(6, wifi[0]); assertEquals(7, wifi[1]);
+        assertEquals("设备密 码", new String(wifi, 2, 13, java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(98, EpaperProtocol.wifiCredentials("s".repeat(32), "p".repeat(64)).length);
+        assertThrows(IllegalArgumentException.class, () -> EpaperProtocol.wifiCredentials("", ""));
+        assertThrows(IllegalArgumentException.class, () -> EpaperProtocol.wifiCredentials("屏".repeat(11), ""));
+        assertThrows(IllegalArgumentException.class, () -> EpaperProtocol.wifiCredentials("s", "密".repeat(22)));
+        assertThrows(IllegalArgumentException.class, () -> EpaperProtocol.wifiCredentials("s", "a\nb"));
+    }
+    @Test public void nativeR39MatchesReferenceFrameAndPreview() throws Exception {
+        int[] pixels = new int[768 * 552];
+        Random random = new Random(398);
+        for (int i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | random.nextInt(0x1000000);
+        byte[] frame = FrameCodec.encode(pixels, 768, 552, FrameCodec.MODE_R39_NATIVE, false, 100, 100, 100);
+        assertEquals(211968, frame.length);
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(frame);
+        StringBuilder hash = new StringBuilder();
+        for (byte b : digest) hash.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        // Same sample through the supplied R39Photo.convert at rotation zero.
+        assertEquals("69fb1e5e7866a191883eaefc243b1ca94d9f06136346365e4c7d111406e1facc", hash.toString());
+        for (int i = 0; i < pixels.length; i++) {
+            int ink = (frame[i / 2] >>> ((i & 1) == 0 ? 4 : 0)) & 15;
+            assertEquals(R39Photo.PALETTE[ink], pixels[i]);
+        }
+    }
+    @Test public void compactR39PacksRecipeNibblesAndPreviewsEachPhysicalBlock() {
+        int[] pixels = new int[768 * 552];
+        for (int i = 0; i < pixels.length; i++)
+            pixels[i] = R39Photo.PALETTE[(i % 768 / 4 + i / 768 / 4) % 16];
+        int[] original = pixels.clone();
+        byte[] frame = FrameCodec.encode(pixels, 768, 552, FrameCodec.MODE_R39_COMPACT, false, 100, 100, 100);
+        assertEquals(13248, frame.length);
+        assertArrayEquals(original, pixels);
+        for (int i = 0; i < frame.length * 2; i++) {
+            int ink = (frame[i / 2] >>> ((i & 1) == 0 ? 4 : 0)) & 15;
+            assertEquals((i % 192 + i / 192) % 16, ink);
+        }
+    }
+    @Test public void extendedInfoStatusAndBeginAcceptR39Lengths() {
+        for (int size : new int[]{EpaperProtocol.R39_SIZE, EpaperProtocol.R39_COMPACT_SIZE}) {
+            ByteBuffer b = EpaperProtocol.buffer(47);
+            b.put(new byte[]{0, 1, 5, 0, 0}); b.position(32);
+            b.put((byte)1).put((byte)0).putInt(42).putInt(size).putInt(size - 1).put((byte)0x77);
+            EpaperProtocol.Info info = new EpaperProtocol.Info(b.array());
+            assertEquals(5, info.mode); assertEquals(0x77, info.settings); assertEquals(size - 1, info.offset);
+            assertTrue(info.canShowAtCommit());
+            b.array()[46] = 0x37;
+            assertFalse(new EpaperProtocol.Info(b.array()).canShowAtCommit());
+            byte[] status = EpaperProtocol.buffer(20).put(new byte[]{1, 3, 0, 0}).putInt(size)
+                    .putInt(EpaperProtocol.FRAME_SIZE).putShort((short)768).putShort((short)552).putInt(42).array();
+            assertEquals(size, new EpaperProtocol.Status(status).received);
+            byte[] frame = new byte[size];
+            assertEquals(size, EpaperProtocol.readInt(EpaperProtocol.begin(frame, 42, 0), 5));
+            byte[] end = EpaperProtocol.end(frame, true);
+            assertEquals(5, end.length); assertEquals(1, end[4]);
+            assertEquals(EpaperProtocol.crc32(frame), Integer.toUnsignedLong(EpaperProtocol.readInt(end, 0)));
+            assertArrayEquals(Arrays.copyOf(end, 4), EpaperProtocol.end(frame, false));
+        }
+        assertArrayEquals(new byte[]{1, 1, 1, 0}, EpaperProtocol.displayOptions(0x37));
+    }
     @Test public void inkDepthControlsPreserveEndpointsAndPreviewMatchesFrame() {
         int[] source = new int[32 * 16];
         Random random = new Random(42);
@@ -177,6 +239,8 @@ public class EpaperTransferTest {
         b.put((byte)timezone.length).put(timezone).put((byte)plan.length).put(plan);
         b.put((byte)1).put((byte)2).putInt(123).putInt(EpaperProtocol.FRAME_SIZE).putInt(1000);
         EpaperProtocol.Info info = new EpaperProtocol.Info(b.array());
+        assertEquals(-1, info.settings);
+        assertFalse(info.canShowAtCommit());
         assertTrue(info.uploadActive); assertEquals(123, info.photoId); assertEquals(1000, info.offset);
         assertEquals(2, info.slot); assertEquals(2, info.uploadSlot);
         byte[] broken = b.array().clone(); broken[30] = (byte)255;

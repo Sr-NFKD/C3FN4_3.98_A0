@@ -6,10 +6,26 @@
 
 #include "display_driver.h"
 #include "epd_panel.h"
+#include "font_bitmap.h"
 #include "manual_canvas.h"
 #include "photo_store.h"
 
+#define EPD_STRIP_ROWS 16
+#define EPD_BYTES_PER_LINE (DISPLAY_EPD_WIDTH / 4)
+
 static ui_app_state_t current;
+static struct tm clock_history;
+static bool clock_history_valid;
+static uint8_t clock_old_strip[EPD_STRIP_ROWS * EPD_BYTES_PER_LINE];
+typedef struct {
+    const manual_canvas_t *canvas;
+    display_rect_t logical;
+    display_rect_t native;
+    struct tm next;
+    int cached_strip_y;
+} clock_row_context_t;
+
+static display_rect_t calendar_clock_rect(const manual_canvas_t *canvas);
 
 static const char *const MONTHS_CN[] = {
     "一月", "二月", "三月", "四月", "五月", "六月",
@@ -138,6 +154,42 @@ static const char *date_kind_label(const struct tm *date)
     case DAY_WEEKEND: return "周末休息";
     default: return "工作日";
     }
+}
+
+static void draw_clock(const manual_canvas_t *canvas, int32_t x, int32_t y,
+                       const struct tm *time, bool seconds, bool ready)
+{
+    const uint8_t separator = current.fast_calendar_clock
+        ? MANUAL_COLOR_BLACK : MANUAL_COLOR_RED;
+    char hours[3], minutes[3], secs[3];
+    if (ready) {
+        snprintf(hours, sizeof(hours), "%02d", time->tm_hour);
+        snprintf(minutes, sizeof(minutes), "%02d", time->tm_min);
+        snprintf(secs, sizeof(secs), "%02d", time->tm_sec);
+    } else {
+        memcpy(hours, "--", sizeof(hours));
+        memcpy(minutes, "--", sizeof(minutes));
+        memcpy(secs, "--", sizeof(secs));
+    }
+    int32_t cursor = manual_canvas_number(canvas, x, y + 2, hours, 25,
+                                          MANUAL_COLOR_BLACK);
+    manual_canvas_rect_fill(canvas, cursor + 2, y + 10, 3, 3, separator);
+    manual_canvas_rect_fill(canvas, cursor + 2, y + 21, 3, 3, separator);
+    cursor = manual_canvas_number(canvas, cursor + 8, y + 2, minutes, 25,
+                                  MANUAL_COLOR_BLACK);
+    if (seconds) {
+        manual_canvas_rect_fill(canvas, cursor + 2, y + 12, 2, 2, MANUAL_COLOR_BLACK);
+        cursor = manual_canvas_number(canvas, cursor + 7, y + 12, secs, 15,
+                                      MANUAL_COLOR_BLACK);
+    }
+    (void)cursor;
+}
+
+static void draw_calendar_clock(const manual_canvas_t *canvas, const struct tm *time, bool ready)
+{
+    if (!current.clock_enabled) return;
+    const display_rect_t rect = calendar_clock_rect(canvas);
+    draw_clock(canvas, rect.x, rect.y, time, current.clock_seconds, ready);
 }
 
 static void draw_frame(const manual_canvas_t *canvas, int32_t x, int32_t y,
@@ -400,50 +452,142 @@ static void draw_status_page(const manual_canvas_t *canvas)
     draw_status_footer(canvas, margin, canvas->height - 44);
 }
 
-static void draw_photo_page(const manual_canvas_t *canvas, int y0)
+static display_rect_t clock_page_rect(const manual_canvas_t *canvas)
 {
-    static uint8_t row[PHOTO_STORE_WIDTH / 4u];
-    photo_store_info_t info = {0};
-    size_t image_length = 0;
-    const esp_err_t state = photo_store_get(current.photo_slot, &info, NULL, 0,
-                                            &image_length);
-    const bool valid = state == ESP_ERR_INVALID_SIZE && info.valid &&
-                       image_length == PHOTO_STORE_BYTES;
-    if (valid) {
-        /* Only read the active strip; a full-frame reread per strip is costly. */
-        for (uint32_t y = (uint32_t)y0; y < PHOTO_STORE_HEIGHT && y < (uint32_t)y0 + 16; ++y) {
-            if (photo_store_read(current.photo_slot,
-                                 (size_t)y * sizeof(row), row,
-                                 sizeof(row)) != ESP_OK) {
-                break;
+    const int height = canvas->width >= 600 ? 216 : 156;
+    const int width = 4 * manual_canvas_digit_advance(height) + height / 3 - height / 14;
+    return (display_rect_t){
+        .x = (canvas->width - width) / 2,
+        .y = (canvas->height - height - 80) / 2,
+        .width = width,
+        .height = height,
+    };
+}
+
+static void draw_clock_page_time(const manual_canvas_t *canvas, const display_rect_t *rect,
+                                 const struct tm *time, bool ready)
+{
+    const int height = rect->height;
+    const int advance = manual_canvas_digit_advance(height);
+    const int colon_width = height / 3;
+    const int dot = height / 16;
+    const int colon_x = rect->x + 2 * advance + (colon_width - dot - height / 14) / 2;
+    manual_canvas_rect_fill(canvas, colon_x, rect->y + height / 3 - dot / 2,
+                            dot, dot, MANUAL_COLOR_BLACK);
+    manual_canvas_rect_fill(canvas, colon_x, rect->y + height * 2 / 3 - dot / 2,
+                            dot, dot, MANUAL_COLOR_BLACK);
+    if (ready) {
+        char field[3];
+        strftime(field, sizeof(field), "%H", time);
+        manual_canvas_number(canvas, rect->x, rect->y, field, height, MANUAL_COLOR_BLACK);
+        strftime(field, sizeof(field), "%M", time);
+        manual_canvas_number(canvas, rect->x + 2 * advance + colon_width,
+                             rect->y, field, height, MANUAL_COLOR_BLACK);
+    } else {
+        for (int i = 0; i < 4; ++i) {
+            const int x = rect->x + i * advance + (i >= 2 ? colon_width : 0);
+            manual_canvas_rect_fill(canvas, x + advance / 4, rect->y + height / 2 - dot / 2,
+                                    advance / 2, dot, MANUAL_COLOR_BLACK);
+        }
+    }
+}
+
+static void draw_clock_page(const manual_canvas_t *canvas, const struct tm *time, bool ready)
+{
+    const display_rect_t rect = clock_page_rect(canvas);
+    draw_clock_page_time(canvas, &rect, time, ready);
+    const int y = rect.y + rect.height + 48;
+    const int cjk_advance = MANUAL_CJK_WIDTH + 2;
+    if (!ready) {
+        manual_canvas_text_utf8(canvas, (canvas->width - 4 * cjk_advance) / 2, y,
+                                "等待校时", MANUAL_COLOR_BLACK, 1);
+        return;
+    }
+
+    char date[32], weekday[16];
+    strftime(date, sizeof(date), "%Y年%m月%d日", time);
+    snprintf(weekday, sizeof(weekday), "星期%s", WEEKDAYS_CN[weekday_index_monday_first(time)]);
+    const int date_width = 8 * (MANUAL_ASCII_WIDTH + 2) + 3 * cjk_advance;
+    const int gap = 40;
+    const int x = (canvas->width - date_width - gap - 3 * cjk_advance) / 2;
+    manual_canvas_text_utf8(canvas, x, y, date, MANUAL_COLOR_BLACK, 1);
+    manual_canvas_rect_fill(canvas, x + date_width + gap / 2, y + 7, 1, 18, MANUAL_COLOR_BLACK);
+    manual_canvas_text_utf8(canvas, x + date_width + gap, y, weekday, MANUAL_COLOR_BLACK, 1);
+}
+
+typedef struct {
+    manual_canvas_t canvas;
+    struct tm local;
+    bool time_valid;
+    size_t photo_length;
+} ui_render_ctx_t;
+
+/* Refresh worker holds the photo mutex until all R39 passes have completed. */
+static esp_err_t draw_r39_strip(void *ctx, int y0, int recipe)
+{
+    static const uint8_t recipes[] = {0,16,17,18,21,25,32,34,37,40,41,44,46,48,49,60};
+    static const uint8_t family_ink[] = {1,0,2,3};
+    _Static_assert(EPD_STRIP_ROWS % 4 == 0, "R39 strips must start at a dot boundary");
+    const ui_render_ctx_t *uc = ctx;
+    const int dot = uc->photo_length == PHOTO_STORE_R39_BYTES ? 1 : 4;
+    const size_t stride = DISPLAY_EPD_WIDTH / (dot * 2);
+    uint8_t indices[DISPLAY_EPD_WIDTH / 2];
+    uint8_t wires[16];
+    for (unsigned i = 0; i < 16; ++i) {
+        wires[i] = recipe < 0 ? family_ink[recipes[i] / 16] : recipes[i] == recipe;
+    }
+    int rows = DISPLAY_EPD_HEIGHT - y0;
+    if (rows > (int)EPD_STRIP_ROWS) rows = EPD_STRIP_ROWS;
+    uint8_t *pixels = bsp_display_strip_pixels();
+    for (int y = 0; y < rows; y += dot) {
+        const size_t offset = (size_t)(y0 + y) / dot * stride;
+        const esp_err_t err = photo_store_read(current.photo_slot, offset, indices, stride);
+        if (err != ESP_OK) return err;
+        uint8_t *row = pixels + (size_t)y * EPD_BYTES_PER_LINE;
+        if (dot == 1) {
+            for (int x = 0; x < EPD_BYTES_PER_LINE; ++x) {
+                const uint8_t a = indices[2 * x], b = indices[2 * x + 1];
+                row[x] = (wires[a >> 4] << 6) | (wires[a & 15] << 4) |
+                         (wires[b >> 4] << 2) | wires[b & 15];
             }
-            for (uint32_t x = 0; x < PHOTO_STORE_WIDTH; ++x) {
-                display_point_t logical;
-                if (!display_rotation_unmap_point(
-                        canvas->rotation, DISPLAY_EPD_WIDTH, DISPLAY_EPD_HEIGHT,
-                        (int32_t)x, (int32_t)y, &logical)) {
-                    continue;
-                }
-                const uint8_t packed = row[x >> 2];
-                const uint8_t color = (packed >> (6 - 2 * (x & 3))) & 0x03u;
-                manual_canvas_pixel(canvas, logical.x, logical.y, color);
+        } else {
+            for (int x = 0; x < EPD_BYTES_PER_LINE; ++x) {
+                const uint8_t packed = indices[x / 2];
+                row[x] = 0x55u * wires[x & 1 ? packed & 15 : packed >> 4];
+            }
+            for (int repeat = 1; repeat < dot; ++repeat) {
+                memcpy(row + repeat * EPD_BYTES_PER_LINE, row, EPD_BYTES_PER_LINE);
             }
         }
-    } else {
-        draw_frame(canvas, 12, 12, canvas->width - 24, canvas->height - 24,
-                   MANUAL_COLOR_BLACK);
-        manual_canvas_text_utf8(canvas, 28, 38, "相框", MANUAL_COLOR_BLACK, 1);
-        char label[24];
-        snprintf(label, sizeof(label), "槽位 %u 空", current.photo_slot + 1u);
-        manual_canvas_text_utf8(canvas, 28, 82, label, MANUAL_COLOR_RED, 1);
-        manual_canvas_text_utf8(canvas, 28, 124, "上传 2bpp 图片", MANUAL_COLOR_BLACK, 1);
     }
+    return ESP_OK;
+}
+
+static esp_err_t draw_photo_page(ui_render_ctx_t *uc, int y0)
+{
+    if (uc->photo_length == PHOTO_STORE_BYTES) {
+        const int remaining = DISPLAY_EPD_HEIGHT - y0;
+        const int rows = remaining < EPD_STRIP_ROWS ? remaining : EPD_STRIP_ROWS;
+        return photo_store_read(current.photo_slot, (size_t)y0 * EPD_BYTES_PER_LINE,
+                                bsp_display_strip_pixels(), (size_t)rows * EPD_BYTES_PER_LINE);
+    }
+    if (uc->photo_length) return draw_r39_strip(uc, y0, -1);
+    const manual_canvas_t *canvas = &uc->canvas;
+    draw_frame(canvas, 12, 12, canvas->width - 24, canvas->height - 24,
+               MANUAL_COLOR_BLACK);
+    manual_canvas_text_utf8(canvas, 28, 38, "相框", MANUAL_COLOR_BLACK, 1);
+    char label[24];
+    snprintf(label, sizeof(label), "槽位 %u 空", current.photo_slot + 1u);
+    manual_canvas_text_utf8(canvas, 28, 82, label, MANUAL_COLOR_RED, 1);
+    manual_canvas_text_utf8(canvas, 28, 124, "上传 2bpp 图片", MANUAL_COLOR_BLACK, 1);
+    return ESP_OK;
 }
 
 void ui_app_init(void)
 {
     memset(&current, 0, sizeof(current));
     current.mode = UI_MODE_CALENDAR;
+    clock_history_valid = false;
 }
 
 void ui_app_set_state(const ui_app_state_t *state)
@@ -456,45 +600,156 @@ ui_mode_t ui_app_mode(void)
     return current.mode;
 }
 
-typedef struct {
-    manual_canvas_t canvas;
-    struct tm local;
-} ui_render_ctx_t;
-
-static esp_err_t ui_draw_strip(void *ctx, int y0)
+static display_rect_t calendar_clock_rect(const manual_canvas_t *canvas)
 {
-    (void)y0;
-    ui_render_ctx_t *uc = (ui_render_ctx_t *)ctx;
-    const manual_canvas_t *canvas = &uc->canvas;
+    return (display_rect_t){
+        .x = canvas->width >= 600 ? 142 : 146,
+        .y = 156,
+        .width = 112,
+        .height = 32,
+    };
+}
 
-    if (current.mode == UI_MODE_STATUS) {
-        draw_status_page(canvas);
-    } else if (current.mode == UI_MODE_PHOTO) {
-        draw_photo_page(canvas, y0);
-    } else if (canvas->width >= 600) {
-        draw_calendar_landscape(canvas, &uc->local,
-                                current.mode == UI_MODE_CALENDAR_PHOTO);
+static void draw_clock_target(const manual_canvas_t *canvas,
+                              const display_rect_t *rect,
+                              int strip_y, const struct tm *time)
+{
+    bsp_display_strip_begin(strip_y);
+    manual_canvas_t clipped = *canvas;
+    manual_canvas_clip_rows(&clipped, strip_y, EPD_STRIP_ROWS);
+    manual_canvas_clip_rect(&clipped, rect->x, rect->y, rect->width, rect->height);
+    if (current.mode == UI_MODE_CLOCK) {
+        draw_clock_page_time(&clipped, rect, time, true);
     } else {
-        draw_calendar_portrait(canvas, &uc->local,
-                               current.mode == UI_MODE_CALENDAR_PHOTO);
+        draw_clock(&clipped, rect->x, rect->y, time, current.clock_seconds, true);
+    }
+}
+
+static esp_err_t clock_action_row(void *ctx, int native_y, uint8_t *actions)
+{
+    clock_row_context_t *clock = ctx;
+    const int count = clock->native.width;
+    const int strip_y = native_y / (int)EPD_STRIP_ROWS * (int)EPD_STRIP_ROWS;
+    if (clock->cached_strip_y != strip_y) {
+        draw_clock_target(clock->canvas, &clock->logical, strip_y, &clock_history);
+        memcpy(clock_old_strip, bsp_display_strip_pixels(), sizeof(clock_old_strip));
+        draw_clock_target(clock->canvas, &clock->logical, strip_y, &clock->next);
+        clock->cached_strip_y = strip_y;
+    }
+
+    const size_t offset = (size_t)(native_y - strip_y) * EPD_BYTES_PER_LINE + clock->native.x / 4;
+    const uint8_t *old_pixels = clock_old_strip + offset;
+    const uint8_t *new_pixels = bsp_display_strip_pixels() + offset;
+    for (int group = 0; group < count / 4; ++group) {
+        if (old_pixels[group] == new_pixels[group]) {
+            actions[group] = 0;
+            continue;
+        }
+        uint8_t packed = 0;
+        for (int pixel = 0; pixel < 4; ++pixel) {
+            const int shift = 6 - 2 * pixel;
+            const bool was_black = ((old_pixels[group] >> shift) & 3u) == MANUAL_COLOR_BLACK;
+            const bool is_black = ((new_pixels[group] >> shift) & 3u) == MANUAL_COLOR_BLACK;
+            const uint8_t action = was_black == is_black ? 0u : is_black ? 1u : 2u;
+            packed |= (uint8_t)(action << shift);
+        }
+        actions[group] = packed;
     }
     return ESP_OK;
 }
 
-int ui_app_render(void)
+static esp_err_t refresh_clock_region(const manual_canvas_t *canvas, const struct tm *next)
 {
-    ui_render_ctx_t uc;
-    const display_rotation_t rotation =
-        (display_rotation_t)((current.rotation & 0x03u) * 90u);
-    if (!manual_canvas_init(&uc.canvas, rotation)) return -1;
+    const display_rect_t logical = current.mode == UI_MODE_CLOCK
+        ? clock_page_rect(canvas) : calendar_clock_rect(canvas);
+    display_rect_t native;
+    if (!display_rotation_map_rect(canvas->rotation, DISPLAY_EPD_WIDTH, DISPLAY_EPD_HEIGHT,
+                                   &logical, &native)) return ESP_ERR_INVALID_ARG;
+    const int32_t left = native.x & ~3;
+    const int32_t right = (native.x + native.width + 3) & ~3;
+    native.x = left;
+    native.width = right - left;
+    clock_row_context_t context = {
+        .canvas = canvas, .logical = logical, .native = native, .next = *next,
+        .cached_strip_y = -1,
+    };
+    return bsp_display_partial_bw(native.x, native.y, native.width, native.height,
+                                  clock_action_row, &context);
+}
 
+static esp_err_t ui_draw_strip(void *ctx, int y0)
+{
+    ui_render_ctx_t *uc = ctx;
+    manual_canvas_t *canvas = &uc->canvas;
+    manual_canvas_clip_rows(canvas, y0, EPD_STRIP_ROWS);
+    if (current.mode == UI_MODE_PHOTO) return draw_photo_page(uc, y0);
+    if (current.mode == UI_MODE_STATUS) {
+        draw_status_page(canvas);
+    } else if (current.mode == UI_MODE_CLOCK) {
+        draw_clock_page(canvas, &uc->local, uc->time_valid);
+    } else {
+        if (canvas->width >= 600) {
+            draw_calendar_landscape(canvas, &uc->local, current.mode == UI_MODE_CALENDAR_PHOTO);
+        } else {
+            draw_calendar_portrait(canvas, &uc->local, current.mode == UI_MODE_CALENDAR_PHOTO);
+        }
+        if (current.mode == UI_MODE_CALENDAR_CLOCK) {
+            draw_calendar_clock(canvas, &uc->local, uc->time_valid);
+        }
+    }
+    return ESP_OK;
+}
+
+esp_err_t ui_app_render(bsp_display_cancel_fn cancel)
+{
+    clock_history_valid = false;
+    ui_render_ctx_t uc = {0};
+    const display_rotation_t rotation = (display_rotation_t)((current.rotation & 3u) * 90u);
+    if (!manual_canvas_init(&uc.canvas, rotation)) return ESP_ERR_INVALID_ARG;
+    if (current.mode == UI_MODE_PHOTO) {
+        photo_store_info_t info = {0};
+        esp_err_t err = photo_store_get(current.photo_slot, &info, NULL, 0, &uc.photo_length);
+        if (err != ESP_ERR_NOT_FOUND && err != ESP_ERR_INVALID_SIZE) return err;
+        if (uc.photo_length && uc.photo_length != PHOTO_STORE_BYTES &&
+            uc.photo_length != PHOTO_STORE_R39_BYTES &&
+            uc.photo_length != PHOTO_STORE_R39_LEGACY_BYTES) return ESP_ERR_INVALID_SIZE;
+    }
     time_t timestamp = time(NULL);
-    struct tm local = {0};
-    const bool time_valid = timestamp >= 1000000000 &&
-                            localtime_r(&timestamp, &local) != NULL;
-    if (!time_valid) use_build_date(&local);
-    uc.local = local;
+    uc.time_valid = timestamp >= 1000000000 && localtime_r(&timestamp, &uc.local) != NULL;
+    if (!uc.time_valid) use_build_date(&uc.local);
+    const bool use_r39 = uc.photo_length && uc.photo_length != PHOTO_STORE_BYTES &&
+                         current.experimental_color_gray && bsp_display_custom_supported();
+    esp_err_t err = use_r39 ? bsp_display_r39(draw_r39_strip, &uc, cancel)
+                            : epd_display(ui_draw_strip, &uc);
+    if (err == ESP_OK && uc.time_valid &&
+        (current.mode == UI_MODE_CLOCK ||
+         (current.mode == UI_MODE_CALENDAR_CLOCK && current.clock_enabled))) {
+        clock_history = uc.local;
+        clock_history_valid = true;
+    }
+    return err;
+}
 
-    /* 去掉独立 manual_canvas_clear：epd_strip_begin 每个条带清一次。 */
-    return epd_display(ui_draw_strip, &uc) == ESP_OK ? 0 : -1;
+esp_err_t ui_app_refresh_clock(void)
+{
+    if (!clock_history_valid) return ESP_OK;
+    const time_t timestamp = time(NULL);
+    struct tm next;
+    if (timestamp < 1000000000 || !localtime_r(&timestamp, &next)) return ESP_OK;
+    if (clock_history.tm_year != next.tm_year || clock_history.tm_yday != next.tm_yday) {
+        return ui_app_render(NULL);
+    }
+    const bool fast = current.mode == UI_MODE_CLOCK ? current.fast_clock_page : current.fast_calendar_clock;
+    if (!fast || !bsp_display_custom_supported()) return ESP_OK;
+    if (next.tm_min == clock_history.tm_min && next.tm_hour == clock_history.tm_hour &&
+        (current.mode == UI_MODE_CLOCK || !current.clock_seconds ||
+         next.tm_sec == clock_history.tm_sec)) return ESP_OK;
+    manual_canvas_t canvas;
+    if (!manual_canvas_init(&canvas, (display_rotation_t)((current.rotation & 3u) * 90u))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const esp_err_t err = refresh_clock_region(&canvas, &next);
+    if (err == ESP_OK) clock_history = next;
+    else clock_history_valid = false; /* A full refresh must restore a known base. */
+    return err;
 }

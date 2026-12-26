@@ -30,6 +30,7 @@ typedef struct {
 } ble_runtime_info_t;
 
 typedef struct {
+    bool custom_display_supported;
     int (*get_runtime_info)(void *ctx, ble_runtime_info_t *info);
     int (*request_refresh)(void *ctx, uint32_t reason, bool force);
     /* Applies the already-persisted credentials to the running STA and
@@ -37,6 +38,7 @@ typedef struct {
      * persistence so a host implementation can test both stages. */
     int (*apply_wifi_credentials)(void *ctx);
     int (*request_weather_refresh)(void *ctx);
+    int (*set_unix_time)(uint32_t seconds);
     int (*firmware_command)(void *ctx, const ble_frame_view_t *frame,
                             uint8_t *reply, uint16_t *length);
 } ble_commands_ops_t;
@@ -48,6 +50,7 @@ typedef enum {
     BLE_COMMAND_STATE_ERROR = 3,
     BLE_COMMAND_NOT_SUPPORTED = 4,
     BLE_COMMAND_BUSY = 5,
+    BLE_COMMAND_NO_SPACE = 6,
 } ble_command_result_t;
 
 typedef struct {

@@ -22,6 +22,8 @@ typedef enum {
     NVS_STORE_MODE_PHOTO = 1,
     NVS_STORE_MODE_CALENDAR_PHOTO = 2,
     NVS_STORE_MODE_STATUS = 3,
+    NVS_STORE_MODE_CALENDAR_CLOCK = 4,
+    NVS_STORE_MODE_CLOCK = 5,
 } nvs_store_home_mode_t;
 
 typedef struct {
@@ -38,6 +40,11 @@ typedef struct {
     uint64_t weather_cache_unix;
     uint8_t wifi_tx_power_qdbm;
     uint8_t ble_tx_power_level;
+    uint8_t experimental_color_gray;
+    uint8_t fast_calendar_clock;
+    uint8_t clock_enabled;
+    uint8_t clock_seconds;
+    uint8_t fast_clock_page;
 } nvs_store_config_t;
 
 void nvs_store_config_defaults(nvs_store_config_t *config);

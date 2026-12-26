@@ -9,8 +9,12 @@ import java.util.zip.CRC32;
 
 final class EpaperProtocol {
     static final int WIDTH = 768, HEIGHT = 552, FRAME_SIZE = WIDTH * HEIGHT / 4;
-    static final int GET_INFO = 1, SET_MODE = 3, PHOTO_BEGIN = 10, PHOTO_DATA = 11,
-            PHOTO_END = 12, PHOTO_ABORT = 13;
+    static final int R39_SIZE = WIDTH * HEIGHT / 2, R39_COMPACT_SIZE = R39_SIZE / 16;
+    static final int GRAY = 1, CALENDAR_FAST = 2, CLOCK = 4, SECONDS = 8, CLOCK_PAGE = 16, PAGE_FAST = 32;
+    static final int SHOW_AT_COMMIT = 64, PHONE_CLOCK = 128;
+    static final int START_SECONDS_CLOCK = 0x15;
+    static final int GET_INFO = 1, SET_MODE = 3, REFRESH = 4, NEXT_PHOTO = 5, WIFI_SET_CREDENTIALS = 8, PHOTO_BEGIN = 10, PHOTO_DATA = 11,
+            PHOTO_END = 12, PHOTO_ABORT = 13, SET_DISPLAY_EXPERIMENTS = 0x13, SET_CLOCK_PAGE_REFRESH = 0x14;
     static final UUID SERVICE = uuid(1), CONTROL = uuid(2), NOTIFY = uuid(3), DATA = uuid(4), STATUS = uuid(5);
     static final int OTA_BEGIN = 0x20, OTA_DATA = 0x21, OTA_END = 0x22, OTA_ABORT = 0x23;
     static final int FIRMWARE_MAX_SIZE = 0x160000;
@@ -54,11 +58,35 @@ final class EpaperProtocol {
         result[result.length - 2] = (byte)crc; result[result.length - 1] = (byte)(crc >> 8);
         return result;
     }
+    static boolean isR39(int length) { return length == R39_SIZE || length == R39_COMPACT_SIZE; }
+    static boolean validFrameLength(int length) { return length == FRAME_SIZE || isR39(length); }
+    static byte[] displayOptions(int flags) {
+        return new byte[]{(byte)(flags & 1), (byte)((flags >>> 1) & 1),
+                (byte)((flags >>> 2) & 1), (byte)((flags >>> 3) & 1)};
+    }
+    static byte[] wifiCredentials(String ssid, String password) {
+        byte[] name = ssid.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] secret = password.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (name.length == 0 || name.length > 32 || secret.length > 64)
+            throw new IllegalArgumentException("Wi-Fi 名称需为 1–32 个 UTF-8 字节，密码最多 64 个字节");
+        byte[] payload = buffer(2 + name.length + secret.length)
+                .put((byte)name.length).put((byte)secret.length).put(name).put(secret).array();
+        for (int i = 2; i < payload.length; i++) {
+            int value = payload[i] & 255;
+            if (value < 32 || value == 127) throw new IllegalArgumentException("名称和密码不能包含控制字符");
+        }
+        return payload;
+    }
     static byte[] begin(byte[] frame, int photoId, int slot) {
-        if (frame.length != FRAME_SIZE || slot < 0 || slot > 3)
+        if (!validFrameLength(frame.length) || slot < 0 || slot > 3)
             throw new IllegalArgumentException("图片帧或槽位错误");
         return buffer(13).putInt(photoId).put((byte)slot).putInt(frame.length)
                 .putInt((int)crc32(frame)).array();
+    }
+    static byte[] end(byte[] frame, boolean showInPhotoMode) {
+        ByteBuffer payload = buffer(showInPhotoMode ? 5 : 4).putInt((int)crc32(frame));
+        if (showInPhotoMode) payload.put((byte)1);
+        return payload.array();
     }
     static byte[] chunk(byte[] frame, int offset, int mtu) {
         if (offset < 0 || offset >= frame.length || mtu < 23)
@@ -110,8 +138,9 @@ final class EpaperProtocol {
         }
     }
     static final class Info {
-        final int mode, slot, uploadSlot, photoId, total, offset;
+        final int mode, slot, uploadSlot, photoId, total, offset, settings;
         final boolean uploadActive;
+        boolean canShowAtCommit() { return settings >= 0 && (settings & SHOW_AT_COMMIT) != 0; }
         Info(byte[] payload) {
             // Includes the response status byte before GET_INFO schema.
             if (payload.length < 46 || payload[0] != 0 || payload[1] != 1)
@@ -122,12 +151,14 @@ final class EpaperProtocol {
             position += 1 + (payload[position] & 255);
             if (position >= payload.length) throw new IllegalArgumentException("设备信息不完整");
             position += 1 + (payload[position] & 255);
-            if (payload.length - position != 14 || mode > 3 || slot > 3)
+            int tail = payload.length - position;
+            settings = tail == 15 ? payload[position + 14] & 255 : -1;
+            if ((tail != 14 && tail != 15) || mode > (settings >= 0 ? 5 : 3) || slot > 3)
                 throw new IllegalArgumentException("设备信息字段错误");
             uploadActive = payload[position] != 0; uploadSlot = payload[position + 1] & 255;
             photoId = readInt(payload, position + 2); total = readInt(payload, position + 6);
             offset = readInt(payload, position + 10);
-            if (uploadActive && (uploadSlot > 3 || total != FRAME_SIZE || offset < 0 || offset > total))
+            if (uploadActive && (uploadSlot > 3 || !validFrameLength(total) || offset < 0 || offset > total))
                 throw new IllegalArgumentException("设备上传状态错误");
         }
     }
@@ -140,7 +171,7 @@ final class EpaperProtocol {
             ByteBuffer b = ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN);
             state = value[1] & 255; error = value[2] & 255;
             received = b.getInt(4); crc = Integer.toUnsignedLong(b.getInt(16));
-            if (state > 4 || received < 0 || received > FRAME_SIZE || b.getInt(8) != FRAME_SIZE
+            if (state > 4 || received < 0 || received > R39_SIZE || b.getInt(8) != FRAME_SIZE
                     || b.getShort(12) != WIDTH || b.getShort(14) != HEIGHT)
                 throw new IllegalArgumentException("设备屏幕规格不匹配");
         }

@@ -28,7 +28,9 @@ import android.os.ParcelUuid;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.SeekBar;
@@ -61,7 +63,7 @@ public class MainActivity extends AppCompatActivity {
     private Button scan, connect, disconnect, choose, rotate, send, clear, firmwareButton, themeButton, fit;
     private SeekBar zoom;
     private SeekBar redDepth, blackDepth, yellowDepth;
-    private Button resetDepth;
+    private Button resetDepth, displaySettings, secondsClock;
     private TextView zoomValue;
     private int zoomPercent = 100, themeIndex;
     private boolean draggingZoom;
@@ -79,6 +81,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean ready, busy, processing, scanning, destroyed;
     private Bitmap original;
     private byte[] frame;
+    private int preparedStyle;
     private int rotation, imageGeneration;
     private final Runnable stopScanTask = this::stopScan;
     private final ActivityResultLauncher<String[]> permissions = registerForActivityResult(
@@ -113,6 +116,10 @@ public class MainActivity extends AppCompatActivity {
         connectionStatus = findViewById(R.id.connection_status);
         imageStatus = findViewById(R.id.image_status); progress = findViewById(R.id.progress);
         themeButton = findViewById(R.id.theme); fit = findViewById(R.id.fit);
+        displaySettings = findViewById(R.id.display_settings);
+        displaySettings.setOnClickListener(v -> showDisplaySettings());
+        secondsClock = findViewById(R.id.seconds_clock);
+        secondsClock.setOnClickListener(v -> client.startSecondsClock());
         zoom = findViewById(R.id.zoom); zoomValue = findViewById(R.id.zoom_value);
         redDepth = findViewById(R.id.red_depth); blackDepth = findViewById(R.id.black_depth);
         yellowDepth = findViewById(R.id.yellow_depth); resetDepth = findViewById(R.id.reset_depth);
@@ -143,7 +150,7 @@ public class MainActivity extends AppCompatActivity {
         choose.setOnClickListener(v -> pickImage.launch(new String[] {"image/*"}));
         rotate.setOnClickListener(v -> { rotation = (rotation + 90) % 360; processImage(); });
         ArrayAdapter<String> styles = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, ReinkRaster.MODES);
+                android.R.layout.simple_spinner_item, getResources().getStringArray(R.array.image_styles));
         styles.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         imageStyle.setAdapter(styles);
         imageStyle.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -154,7 +161,7 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
         });
         invert.setOnCheckedChangeListener((v, checked) -> processImage());
-        send.setOnClickListener(v -> { if (frame != null && ready) client.send(frame); });
+        send.setOnClickListener(v -> chooseUploadDither());
         clear.setOnClickListener(v -> client.clear());
         firmwareButton = findViewById(R.id.update_firmware);
         firmwareButton.setOnClickListener(v -> pickFirmware.launch(new String[] {"*/*"}));
@@ -220,7 +227,7 @@ public class MainActivity extends AppCompatActivity {
                 new int[][] {new int[] {-android.R.attr.state_enabled}, new int[] {}},
                 new int[] {0xffd2d1cc, palette[2]});
         for (Button button : new Button[] {scan, connect, disconnect, choose, rotate, send,
-                clear, firmwareButton, themeButton, fit, resetDepth}) {
+                clear, firmwareButton, themeButton, fit, resetDepth, displaySettings, secondsClock}) {
             button.setBackgroundTintList(tint);
             button.setTextColor(Color.WHITE);
         }
@@ -306,6 +313,10 @@ public class MainActivity extends AppCompatActivity {
         send.setEnabled(ready && frame != null && !processing);
         clear.setEnabled(ready && !processing);
         firmwareButton.setEnabled(ready && !processing);
+        EpaperProtocol.Info info = client.deviceInfo();
+        boolean experiments = info != null && info.settings >= 0;
+        displaySettings.setEnabled(ready && experiments);
+        secondsClock.setEnabled(ready && experiments && !processing);
         // Local image editing is independent of connection, scanning and device work.
         choose.setEnabled(!processing);
         rotate.setEnabled(original != null && !processing);
@@ -316,6 +327,84 @@ public class MainActivity extends AppCompatActivity {
         yellowDepth.setEnabled(original != null && !processing);
         resetDepth.setEnabled(original != null && !processing);
         imageStyle.setEnabled(!processing); invert.setEnabled(!processing);
+    }
+    private void showDisplaySettings() {
+        EpaperProtocol.Info info = client.deviceInfo();
+        if (!ready || info == null || info.settings < 0) return;
+        int flags = info.settings;
+        boolean clockPage = (flags & EpaperProtocol.CLOCK_PAGE) != 0;
+        boolean clock = (flags & EpaperProtocol.CLOCK) != 0, fast = (flags & EpaperProtocol.CALENDAR_FAST) != 0;
+        boolean seconds = (flags & EpaperProtocol.SECONDS) != 0;
+        String[] modes = info.canShowAtCommit() || info.mode > 3
+                ? new String[]{"日历", "相框", "日历＋相框", "状态页", "日历时钟", "独立时钟"}
+                : new String[]{"日历", "相框", "日历时钟", clockPage ? "独立时钟" : "状态页"};
+        List<String> items = new ArrayList<>();
+        items.add("显示页面 · " + modes[info.mode]);
+        items.add((clock ? "关闭" : "开启") + "日历时钟显示");
+        items.add((fast ? "关闭" : "开启") + "日历时钟局部快刷");
+        items.add(seconds ? "关闭日历时钟秒显示" :
+                clock && fast ? "开启日历时钟秒显示" : "开启秒显示并启用日历时钟与快刷");
+        items.add(((flags & EpaperProtocol.GRAY) != 0 ? "关闭" : "开启") + "相框彩色灰阶");
+        items.add("下一照片槽（当前 " + (info.slot + 1) + "/4）");
+        items.add("为时钟配 Wi-Fi");
+        if (clockPage) items.add(((flags & EpaperProtocol.PAGE_FAST) != 0 ? "关闭" : "开启") + "独立时钟局部快刷");
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.screen_settings)
+                .setItems(items.toArray(new String[0]), (dialog, which) -> {
+                    if (client.deviceInfo() != info) return;
+                    switch (which) {
+                        case 0:
+                            new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("显示页面")
+                                    .setSingleChoiceItems(modes, info.mode, (choice, index) -> {
+                                        choice.dismiss();
+                                        if (index != info.mode && client.deviceInfo() == info)
+                                            client.setDisplay(EpaperProtocol.SET_MODE, new byte[]{(byte)index});
+                                    }).setNegativeButton(android.R.string.cancel, null).show();
+                            break;
+                        case 1: saveOptions(clock ? flags & ~(EpaperProtocol.CLOCK | EpaperProtocol.SECONDS)
+                                : flags | EpaperProtocol.CLOCK); break;
+                        case 2: saveOptions(fast ? flags & ~(EpaperProtocol.CALENDAR_FAST | EpaperProtocol.SECONDS)
+                                : flags | EpaperProtocol.CALENDAR_FAST); break;
+                        case 3: saveOptions(seconds ? flags & ~EpaperProtocol.SECONDS
+                                : flags | EpaperProtocol.SECONDS | EpaperProtocol.CALENDAR_FAST | EpaperProtocol.CLOCK); break;
+                        case 4: saveOptions(flags ^ EpaperProtocol.GRAY); break;
+                        case 5: client.setDisplay(EpaperProtocol.NEXT_PHOTO, new byte[0]); break;
+                        case 6: showClockWifi(info); break;
+                        case 7: client.setDisplay(EpaperProtocol.SET_CLOCK_PAGE_REFRESH,
+                                new byte[]{(byte)((flags & EpaperProtocol.PAGE_FAST) != 0 ? 0 : 1)}); break;
+                    }
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+    private void saveOptions(int flags) {
+        client.setDisplay(EpaperProtocol.SET_DISPLAY_EXPERIMENTS, EpaperProtocol.displayOptions(flags));
+    }
+    private void showClockWifi(EpaperProtocol.Info device) {
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        fields.setPadding(pad, 0, pad, 0);
+        fields.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        EditText ssid = new EditText(this), password = new EditText(this);
+        ssid.setSingleLine(); ssid.setHint("2.4 GHz Wi-Fi 名称");
+        password.setSingleLine(); password.setHint("密码（开放网络留空）");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setSaveEnabled(false);
+        fields.addView(ssid); fields.addView(password);
+        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("为时钟配 Wi-Fi").setView(fields).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("保存到设备", null).create();
+        dialog.setOnShowListener(unused -> dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    if (!ready || client.deviceInfo() != device) { dialog.dismiss(); return; }
+                    try {
+                        byte[] payload = EpaperProtocol.wifiCredentials(ssid.getText().toString(), password.getText().toString());
+                        client.setDisplay(EpaperProtocol.WIFI_SET_CREDENTIALS, payload);
+                        dialog.dismiss();
+                    } catch (IllegalArgumentException e) {
+                        ssid.setError(e.getMessage());
+                    }
+                }));
+        dialog.setOnDismissListener(unused -> password.getText().clear());
+        dialog.show();
     }
     private void loadFirmware(Uri uri) {
         if (!ready || processing) return;
@@ -375,14 +464,38 @@ public class MainActivity extends AppCompatActivity {
             }
         });
     }
+    private void chooseUploadDither() {
+        EpaperProtocol.Info device = client.deviceInfo();
+        if (!ready || processing || frame == null || device == null) return;
+        int generation = imageGeneration, selected = imageStyle.getSelectedItemPosition();
+        int normal = FrameCodec.uploadStyle(selected, false), gray = FrameCodec.uploadStyle(selected, true);
+        String[] styles = getResources().getStringArray(R.array.image_styles);
+        String message = "正常抖动使用「" + styles[normal] + "」四色风格。\n" + (device.settings >= 0
+                ? "灰阶上传使用「" + styles[gray] + "」的 16 种配方。" : "当前设备固件仅支持正常抖动上传。");
+        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("选择抖动上传方式").setMessage(message)
+                .setNegativeButton("正常抖动上传", (d, which) -> uploadImage(normal, device, generation))
+                .setPositiveButton("抖动灰阶上传", (d, which) -> uploadImage(gray, device, generation)).show();
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setEnabled(device.settings >= 0);
+    }
+    private void uploadImage(int style, EpaperProtocol.Info device, int generation) {
+        if (!ready || processing || client.deviceInfo() != device || generation != imageGeneration || frame == null) {
+            imageStatus.setText("连接或图片已变更，请重新选择上传方式");
+            return;
+        }
+        if (style == preparedStyle) client.send(frame);
+        else processImage(style, device);
+    }
     private void processImage() {
+        processImage(imageStyle.getSelectedItemPosition(), null);
+    }
+    private void processImage(int style, EpaperProtocol.Info uploadTo) {
         if (original == null || processing) return;
         int generation = ++imageGeneration, angle = rotation, magnification = zoomPercent;
         Bitmap source = original;
-        int style = imageStyle.getSelectedItemPosition();
         boolean useInvert = invert.isChecked();
         int red = redDepth.getProgress(), black = blackDepth.getProgress(), yellow = yellowDepth.getProgress();
-        processing = true; frame = null; updateButtons(); imageStatus.setText("正在生成四色预览…");
+        processing = true; frame = null; updateButtons(); imageStatus.setText("正在生成图片预览…");
         images.execute(() -> {
             try {
                 int width = EpaperProtocol.WIDTH, height = EpaperProtocol.HEIGHT;
@@ -404,10 +517,16 @@ public class MainActivity extends AppCompatActivity {
                 canvasBitmap.recycle();
                 handler.post(() -> {
                     if (destroyed || generation != imageGeneration) { portraitPreview.recycle(); return; }
-                    frame = bytes; preview.setImageBitmap(portraitPreview); processing = false;
-                    imageStatus.setText(getString(R.string.preview_status, angle, magnification,
-                            magnification > 100 ? getString(R.string.zoom_crop) : getString(R.string.zoom_contain)));
+                    frame = bytes; preparedStyle = style; preview.setImageBitmap(portraitPreview); processing = false;
+                    preview.setContentDescription(EpaperProtocol.isR39(bytes.length) ? "彩色灰阶近似预览" : "四色图片预览");
+                    String summary = getString(R.string.preview_status, angle, magnification,
+                            magnification > 100 ? getString(R.string.zoom_crop) : getString(R.string.zoom_contain))
+                            + " · " + getResources().getStringArray(R.array.image_styles)[style];
+                    boolean canSend = ready && client.deviceInfo() == uploadTo;
+                    if (uploadTo != null && !canSend) summary += " · 连接已变更，请重新选择上传方式";
+                    imageStatus.setText(summary);
                     updateButtons();
+                    if (uploadTo != null && canSend) client.send(bytes);
                 });
             } catch (Exception | OutOfMemoryError e) {
                 handler.post(() -> {

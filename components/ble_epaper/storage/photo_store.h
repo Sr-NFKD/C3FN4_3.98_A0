@@ -14,8 +14,10 @@ extern "C" {
 #define PHOTO_STORE_HEIGHT 552u
 #define PHOTO_STORE_BYTES ((PHOTO_STORE_WIDTH * PHOTO_STORE_HEIGHT * 2u) / 8u)
 #define PHOTO_STORE_CHUNK_SIZE 256u
-#define PHOTO_STORE_MAX_SIZE PHOTO_STORE_BYTES
-#define PHOTO_STORE_SLOT_STRIDE (((PHOTO_STORE_MAX_SIZE + 4095u) / 4096u) * 4096u)
+#define PHOTO_STORE_R39_BYTES (PHOTO_STORE_WIDTH * PHOTO_STORE_HEIGHT / 2u)
+#define PHOTO_STORE_R39_LEGACY_BYTES (PHOTO_STORE_R39_BYTES / 16u)
+#define PHOTO_STORE_MAX_SIZE PHOTO_STORE_R39_BYTES
+#define PHOTO_STORE_SLOT_STRIDE (((PHOTO_STORE_BYTES + 4095u) / 4096u) * 4096u)
 #define PHOTO_STORE_BANK_COUNT 2u
 #define PHOTO_STORE_PARTITION_SIZE (PHOTO_STORE_SLOT_COUNT * PHOTO_STORE_BANK_COUNT * PHOTO_STORE_SLOT_STRIDE)
 #define PHOTO_STORE_MAX_CHUNKS ((PHOTO_STORE_MAX_SIZE + PHOTO_STORE_CHUNK_SIZE - 1u) / PHOTO_STORE_CHUNK_SIZE)
@@ -44,11 +46,10 @@ typedef struct {
     uint32_t total_len;
     uint32_t expected_crc32;
     uint32_t received_bytes;
+    uint32_t next_offset;
     uint16_t chunk_count;
 #ifdef ESP_PLATFORM
-    /* The bitmap is allocated only for the lifetime of an active upload.
-     * Keeping it out of the persistent per-slot state saves about 53 KiB of
-     * boot-time RAM while preserving byte-granular resume/duplicate checks. */
+    /* Allocate only after an out-of-order fragment. Sequential clients use next_offset. */
     uint8_t *received;
 #else
     /* Byte-level bitmap makes arbitrary MTU-sized, out-of-order fragments safe. */
@@ -77,6 +78,7 @@ photo_store_status_t photo_store_upload_finish(photo_store_upload_t *upload,
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
+uint32_t photo_store_next_offset(uint8_t slot);
 esp_err_t photo_store_init(void);
 esp_err_t photo_store_get(uint8_t slot, photo_store_info_t *info,
                           void *buffer, size_t capacity, size_t *out_len);

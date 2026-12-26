@@ -8,6 +8,8 @@ static ble_commands_t commands;
 static nvs_store_config_t config;
 static int persistence_failure, refreshes, wifi_applied, weather_requests, frames;
 static uint16_t seq;
+static uint32_t synced_seconds;
+static int set_test_time(uint32_t seconds) { synced_seconds = seconds; return 0; }
 static int ota_calls;
 static int firmware_command(void *ctx,const ble_frame_view_t *frame,uint8_t *reply,uint16_t *length) {
     (void)ctx; ++ota_calls; reply[0]=frame->type; *length=1; return BLE_COMMAND_OK;
@@ -40,11 +42,38 @@ int main(void) {
     ble_proto_stream_feed(&parser, golden, 10); assert(frames == 2);
     nvs_store_config_defaults(&config);
     ble_commands_init(&commands, &config, persist, NULL, NULL, changed, NULL);
-    const ble_commands_ops_t ops = {.get_runtime_info=runtime,.request_refresh=refresh,
+    ble_commands_ops_t ops = {.custom_display_supported=true, .get_runtime_info=runtime,.request_refresh=refresh,
         .apply_wifi_credentials=wifi,.request_weather_refresh=weather};
     ble_commands_set_ops(&commands, &ops);
     ble_command_reply_t reply; uint8_t value=3;
     assert(request(1,NULL,0,&reply)==0 && reply.data[0]==1 && reply.length>=45);
+    uint16_t original_length = reply.length;
+    const uint8_t extended = 1;
+    assert(request(1,&extended,1,&reply)==0 && reply.length==original_length+1);
+    assert(reply.data[original_length] == 0x76);
+    const uint8_t timestamp[] = {0x00, 0xf1, 0x53, 0x65};
+    assert(request(0x15,timestamp,4,&reply)==BLE_COMMAND_NOT_SUPPORTED);
+    ops.set_unix_time = set_test_time;
+    ble_commands_set_ops(&commands, &ops);
+    assert(request(1,&extended,1,&reply)==0 && (reply.data[original_length] & 0x80));
+    assert(request(0x15,timestamp,3,&reply)==BLE_COMMAND_INVALID && synced_seconds==0);
+    int before_clock = refreshes;
+    assert(request(0x15,timestamp,4,&reply)==0 && synced_seconds==1700000000u);
+    assert(config.home_mode==NVS_STORE_MODE_CALENDAR_CLOCK && config.clock_seconds &&
+           config.clock_enabled && config.fast_calendar_clock && refreshes==before_clock+1);
+    config.home_mode = NVS_STORE_MODE_CALENDAR;
+    ops.set_unix_time = NULL;
+    ble_commands_set_ops(&commands, &ops);
+    int old_refreshes = refreshes;
+    uint8_t settings[] = {1,1,1,1};
+    assert(request(0x13,settings,4,&reply)==0);
+    settings[1] = 0;
+    assert(request(0x13,settings,4,&reply)==BLE_COMMAND_INVALID && config.fast_calendar_clock);
+    uint8_t mode = 5, slow = 0;
+    assert(request(0x14,&slow,1,&reply)==0 && refreshes==old_refreshes);
+    assert(request(3,&mode,1,&reply)==0);
+    assert(request(1,&extended,1,&reply)==0 && reply.data[1]==5 && reply.data[original_length]==0x5f);
+    assert(request(1,NULL,0,&reply)==0 && reply.length==original_length && reply.data[1]==0);
     assert(request(2,&value,1,&reply)==0 && config.rotation==3);
     persistence_failure=1; value=2;
     assert(request(2,&value,1,&reply)==2 && config.rotation==3); persistence_failure=0;
@@ -88,6 +117,29 @@ int main(void) {
         memcpy(packet,&offset,4); assert(request(11,packet,count+4,&reply)==0); offset+=count;
     }
     assert(request(12,&crc,4,&reply)==0 && config.current_photo_slot==2 && reply.length==9);
+    uint32_t r39_sizes[] = {PHOTO_STORE_R39_BYTES, PHOTO_STORE_R39_LEGACY_BYTES};
+    for (size_t i = 0; i < 2; ++i) {
+        total = r39_sizes[i];
+        memcpy(begin + 5, &total, 4);
+        assert(request(10,begin,13,&reply)==0 && !memcmp(reply.data+5,&total,4));
+        assert(request(1,&extended,1,&reply)==0 && !memcmp(reply.data+reply.length-9,&total,4));
+        const uint32_t legacy_length = PHOTO_STORE_BYTES;
+        assert(request(1,NULL,0,&reply)==0 && !memcmp(reply.data+reply.length-8,&legacy_length,4));
+        uint8_t finish[5] = {0};
+        memcpy(finish, &crc, 4);
+        finish[4] = 2;
+        assert(request(12,finish,5,&reply)==BLE_COMMAND_INVALID && commands.upload.active);
+        finish[4] = 1;
+        before = refreshes;
+        config.home_mode = NVS_STORE_MODE_CLOCK;
+        config.experimental_color_gray = 0;
+        for (offset=0;offset<total;) {
+            uint16_t count=total-offset<498 ? total-offset : 498;
+            memcpy(packet,&offset,4); assert(request(11,packet,count+4,&reply)==0); offset+=count;
+        }
+        assert(request(12,finish,5,&reply)==0 && config.home_mode==NVS_STORE_MODE_PHOTO);
+        assert(config.experimental_color_gray && config.current_photo_slot==2 && refreshes==before+1);
+    }
     assert(request(0x7f,NULL,0,&reply)==4);
     ble_commands_ops_t ota_ops=ops;ota_ops.firmware_command=firmware_command;
     ble_commands_set_ops(&commands,&ota_ops);

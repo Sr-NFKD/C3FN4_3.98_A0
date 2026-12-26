@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
@@ -33,6 +34,21 @@ typedef esp_err_t (*bsp_display_render_fn)(void *ctx, int y0);
 esp_err_t bsp_display_render(bsp_display_render_fn render, void *ctx);
 void bsp_display_strip_fill(uint8_t color);
 void bsp_display_strip_pixel(int x, int y, uint8_t color);
+void bsp_display_strip_begin(int y0);
+uint8_t *bsp_display_strip_pixels(void);
+
+/** The custom JD79665 waveforms require the A1 panel and its full init table. */
+bool bsp_display_custom_supported(void);
+typedef esp_err_t (*bsp_display_bw_row_fn)(void *ctx, int y, uint8_t *actions);
+/** R27 partial refresh. Each packed pixel is 0=hold, 1=darken or 2=lighten.
+ * x and width must be multiples of four in native 768x552 coordinates. */
+esp_err_t bsp_display_partial_bw(int x, int y, int width, int height,
+                                 bsp_display_bw_row_fn render_row, void *ctx);
+
+typedef esp_err_t (*bsp_display_color_fn)(void *ctx, int y0, int recipe);
+typedef bool (*bsp_display_cancel_fn)(void);
+/** Render the factory family image (recipe -1), followed by 60 R39 masks. */
+esp_err_t bsp_display_r39(bsp_display_color_fn render, void *ctx, bsp_display_cancel_fn cancel);
 
 #ifdef __cplusplus
 }

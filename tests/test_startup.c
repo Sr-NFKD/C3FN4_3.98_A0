@@ -33,8 +33,8 @@ static esp_err_t bsp_display_clear_white(void) {
 }
 #include "app/refresh_policy.h"
 #define ESP_LOGW(tag, ...) ((void)(tag))
-#define NVS_STORE_MODE_PHOTO 2
-static struct { struct { int home_mode; } config; } s_app_state;
+#include "storage/nvs_store.h"
+static struct { nvs_store_config_t config; } s_app_state;
 static int queue_placeholder, queued_calls;
 static void *s_refresh_queue = &queue_placeholder;
 static unsigned s_refresh_requested;
@@ -63,6 +63,15 @@ int main(void) {
     s_app_state.config.home_mode = 0;
     assert(submit_refresh(REFRESH_REASON_NTP_SYNC, true));
     assert(queued_calls == 4 && locks == 0);
+    s_app_state.config.home_mode = NVS_STORE_MODE_CLOCK;
+    s_app_state.config.fast_clock_page = 1;
+    assert(submit_refresh(REFRESH_REASON_WEATHER, false));
+    assert(submit_refresh(REFRESH_REASON_AUTO_TIMER, false));
+    assert(queued_calls == 4);
+    assert(submit_refresh(REFRESH_REASON_NTP_SYNC, true));
+    s_app_state.config.fast_clock_page = 0;
+    assert(submit_refresh(REFRESH_REASON_AUTO_TIMER, false));
+    assert(queued_calls == 6 && locks == 0);
     for (unsigned count = 0; count <= 3; ++count) {
         for (int failed = 0; failed <= 1; ++failed) {
             s_startup_clear_count = count; clear_calls = 0;

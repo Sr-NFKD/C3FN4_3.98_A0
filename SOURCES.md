@@ -13,6 +13,8 @@
 
 板级驱动 `components/bsp/` 延续本仓库原有 Wi-Fi 工程；板级历史来源未在现存文件中形成完整第三方许可声明，不将其重新归为本次上传原创。
 
+2026-12-03 更新依据用户提供的 `3.98Inch-ESP32C3-EPD-main.zip`，SHA-256 为 `034b03bbf9f1cea5879ab62153275af738fdc4c460777041694c5858907c5db0`。A1 的 R27/R39 波形、寄存器与驱动顺序来自包内 `main/display/clock_waveform.c`、`main/epd_panel.c`；时钟字形、局部动作编码和配方掩码参考 `main/ui/ui_app.c`。安卓 16 色代表值、配方顺序与逐像素量化参考 `android/app/src/main/java/com/epd/calendar/R39Photo.java`。保留本工程的板级方向、BLE 通道和双 OTA 分区，另行实现四槽共享存储。
+
 ## 2. Android 四种出图风格：ReinkRaster
 
 直接代码来源是 [yhl88890/qpoll-lite](https://github.com/yhl88890/qpoll-lite)，而不是本项目从零编写。
