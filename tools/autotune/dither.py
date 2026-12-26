@@ -103,6 +103,68 @@ def dither(lin_img, inks_lin, levels=64):
     return idx
 
 
+def dither_mbed(lin_img, solid_lin, eff_lin, levels=5):
+    """Model-based error diffusion. A pixel's displayed colour is modelled as
+    solid*(1-w) + effective*w, w = share of its causal neighbours (left, up-left, up, up-right)
+    holding a different ink. Ink choice and diffused error both use that modelled colour."""
+    H, W, _ = lin_img.shape
+    solid_lin = np.asarray(solid_lin, float)
+    eff_lin = np.asarray(eff_lin, float)
+    K = len(solid_lin)
+    ws = np.linspace(0, 1, levels)
+    mix_lin = np.array([[solid_lin[k] * (1 - w) + eff_lin[k] * w for w in ws] for k in range(K)])  # K x L x 3
+    mix_lab = cam.linear_to_oklab(np.clip(mix_lin, 1e-5, None))
+    mix_lin, mix_lab = mix_lin.tolist(), mix_lab.tolist()
+    work = lin_img.astype(np.float64).tolist()
+    idx = np.zeros((H, W), np.int16)
+    prev = [-1] * W
+    cbrt = lambda v: v ** (1 / 3) if v > 0 else 0.0
+    for y in range(H):
+        fwd = y % 2 == 0
+        step = 1 if fwd else -1
+        row = work[y]
+        nxt = work[y + 1] if y + 1 < H else None
+        cur = [-1] * W
+        for x in (range(W) if fwd else range(W - 1, -1, -1)):
+            r, g, b = row[x]
+            r = 0.0 if r < 0 else 1.0 if r > 1 else r
+            g = 0.0 if g < 0 else 1.0 if g > 1 else g
+            b = 0.0 if b < 0 else 1.0 if b > 1 else b
+            l_ = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+            m_ = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+            s_ = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+            L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+            A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+            B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+            nb = [cur[x - step] if 0 <= x - step < W else -1,
+                  prev[x - 1] if x > 0 else -1, prev[x], prev[x + 1] if x + 1 < W else -1]
+            nb = [n for n in nb if n >= 0]
+            nn = len(nb)
+            best, bk, bl = 1e9, 0, 0
+            for k in range(K):
+                lvl = 0 if nn == 0 else round((sum(1 for n in nb if n != k) / nn) * (levels - 1))
+                c = mix_lab[k][lvl]
+                d = (L - c[0]) ** 2 + (A - c[1]) ** 2 + (B - c[2]) ** 2
+                if d < best:
+                    best, bk, bl = d, k, lvl
+            cur[x] = bk
+            idx[y, x] = bk
+            c = mix_lin[bk][bl]
+            er, eg, eb = r - c[0], g - c[1], b - c[2]
+            xn = x + step
+            if 0 <= xn < W:
+                p = row[xn]; p[0] += er * 0.4375; p[1] += eg * 0.4375; p[2] += eb * 0.4375
+            if nxt is not None:
+                xp = x - step
+                if 0 <= xp < W:
+                    p = nxt[xp]; p[0] += er * 0.1875; p[1] += eg * 0.1875; p[2] += eb * 0.1875
+                p = nxt[x]; p[0] += er * 0.3125; p[1] += eg * 0.3125; p[2] += eb * 0.3125
+                if 0 <= xn < W:
+                    p = nxt[xn]; p[0] += er * 0.0625; p[1] += eg * 0.0625; p[2] += eb * 0.0625
+        prev = cur
+    return idx.astype(np.uint8)
+
+
 def render(rgb, pal, table=None):
     lin = cam.srgb_to_linear(fit_image(rgb))
     if table is None:

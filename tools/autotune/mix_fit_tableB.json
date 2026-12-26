@@ -1,0 +1,376 @@
+{
+ "table": [
+  0,
+  16,
+  32,
+  48,
+  17,
+  44,
+  19,
+  18,
+  43,
+  47,
+  15,
+  45,
+  46,
+  20,
+  14,
+  41
+ ],
+ "inks": [
+  {
+   "index": 0,
+   "recipe": 0,
+   "desc": "white factory",
+   "solid_hex": "#ffffff",
+   "effective_hex": "#ffffff",
+   "solid": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "effective": [
+    1.0204,
+    1.0687,
+    1.0608
+   ]
+  },
+  {
+   "index": 1,
+   "recipe": 16,
+   "desc": "black factory",
+   "solid_hex": "#403838",
+   "effective_hex": "#88716e",
+   "solid": [
+    0.0514,
+    0.0395,
+    0.0397
+   ],
+   "effective": [
+    0.2475,
+    0.1637,
+    0.157
+   ]
+  },
+  {
+   "index": 2,
+   "recipe": 32,
+   "desc": "yellow factory",
+   "solid_hex": "#ffc942",
+   "effective_hex": "#ffc85c",
+   "solid": [
+    1.7218,
+    0.5828,
+    0.0545
+   ],
+   "effective": [
+    1.4795,
+    0.5797,
+    0.1067
+   ]
+  },
+  {
+   "index": 3,
+   "recipe": 48,
+   "desc": "red factory",
+   "solid_hex": "#f45348",
+   "effective_hex": "#e30000",
+   "solid": [
+    0.905,
+    0.0862,
+    0.0652
+   ],
+   "effective": [
+    0.7704,
+    -0.1365,
+    -0.0488
+   ]
+  },
+  {
+   "index": 4,
+   "recipe": 17,
+   "desc": "black+neg 1sc@120Hz",
+   "solid_hex": "#cd9ba7",
+   "effective_hex": "#aa8c8b",
+   "solid": [
+    0.6113,
+    0.327,
+    0.385
+   ],
+   "effective": [
+    0.4045,
+    0.2615,
+    0.2577
+   ]
+  },
+  {
+   "index": 5,
+   "recipe": 44,
+   "desc": "yellow+weak 48sc@50Hz",
+   "solid_hex": "#825f3b",
+   "effective_hex": "#f9a842",
+   "solid": [
+    0.2244,
+    0.1146,
+    0.0434
+   ],
+   "effective": [
+    0.9482,
+    0.3918,
+    0.0552
+   ]
+  },
+  {
+   "index": 6,
+   "recipe": 19,
+   "desc": "black+neg 3sc@120Hz",
+   "solid_hex": "#f6cdcf",
+   "effective_hex": "#d0b6ac",
+   "solid": [
+    0.9222,
+    0.6106,
+    0.6267
+   ],
+   "effective": [
+    0.6277,
+    0.466,
+    0.4114
+   ]
+  },
+  {
+   "index": 7,
+   "recipe": 18,
+   "desc": "black+neg 2sc@120Hz",
+   "solid_hex": "#f9d4d6",
+   "effective_hex": "#c3a79b",
+   "solid": [
+    0.9437,
+    0.6553,
+    0.6738
+   ],
+   "effective": [
+    0.548,
+    0.3885,
+    0.3259
+   ]
+  },
+  {
+   "index": 8,
+   "recipe": 43,
+   "desc": "yellow+weak 40sc@50Hz",
+   "solid_hex": "#9b6935",
+   "effective_hex": "#ffae43",
+   "solid": [
+    0.3278,
+    0.1423,
+    0.0353
+   ],
+   "effective": [
+    1.0436,
+    0.4225,
+    0.0557
+   ]
+  },
+  {
+   "index": 9,
+   "recipe": 47,
+   "desc": "yellow+weak 96sc@50Hz",
+   "solid_hex": "#644036",
+   "effective_hex": "#c67d42",
+   "solid": [
+    0.1262,
+    0.0513,
+    0.0365
+   ],
+   "effective": [
+    0.5653,
+    0.2065,
+    0.0541
+   ]
+  },
+  {
+   "index": 10,
+   "recipe": 15,
+   "desc": "white+pos 128sc@50Hz",
+   "solid_hex": "#fafbfb",
+   "effective_hex": "#f9ffff",
+   "solid": [
+    0.957,
+    0.9645,
+    0.9609
+   ],
+   "effective": [
+    0.9471,
+    1.0348,
+    1.0295
+   ]
+  },
+  {
+   "index": 11,
+   "recipe": 45,
+   "desc": "yellow+weak 56sc@50Hz",
+   "solid_hex": "#715236",
+   "effective_hex": "#ec9f44",
+   "solid": [
+    0.1649,
+    0.0833,
+    0.0373
+   ],
+   "effective": [
+    0.8422,
+    0.3479,
+    0.0579
+   ]
+  },
+  {
+   "index": 12,
+   "recipe": 46,
+   "desc": "yellow+weak 72sc@50Hz",
+   "solid_hex": "#674737",
+   "effective_hex": "#da8f3d",
+   "solid": [
+    0.1363,
+    0.0632,
+    0.0382
+   ],
+   "effective": [
+    0.703,
+    0.2727,
+    0.0463
+   ]
+  },
+  {
+   "index": 13,
+   "recipe": 20,
+   "desc": "black+neg 4sc@120Hz",
+   "solid_hex": "#fed7d2",
+   "effective_hex": "#e0c7bb",
+   "solid": [
+    0.9936,
+    0.6783,
+    0.6456
+   ],
+   "effective": [
+    0.7425,
+    0.5718,
+    0.4941
+   ]
+  },
+  {
+   "index": 14,
+   "recipe": 14,
+   "desc": "white+pos 96sc@50Hz",
+   "solid_hex": "#fbfefe",
+   "effective_hex": "#f9ffff",
+   "solid": [
+    0.9688,
+    0.9885,
+    0.9868
+   ],
+   "effective": [
+    0.9477,
+    1.0541,
+    1.0518
+   ]
+  },
+  {
+   "index": 15,
+   "recipe": 41,
+   "desc": "yellow+weak 28sc@50Hz",
+   "solid_hex": "#c38732",
+   "effective_hex": "#ffb742",
+   "solid": [
+    0.5429,
+    0.2417,
+    0.032
+   ],
+   "effective": [
+    1.1206,
+    0.4752,
+    0.0548
+   ]
+  }
+ ],
+ "pair_dE_with_solid_colours": {
+  "mean": 0.1089,
+  "p90": 0.2156
+ },
+ "pair_dE_with_effective_colours": {
+  "mean": 0.0401,
+  "p90": 0.0754
+ },
+ "worst_pairs": [
+  {
+   "i": 1,
+   "j": 4,
+   "recipes": [
+    16,
+    17
+   ],
+   "dE": 0.1631
+  },
+  {
+   "i": 3,
+   "j": 10,
+   "recipes": [
+    48,
+    15
+   ],
+   "dE": 0.1491
+  },
+  {
+   "i": 4,
+   "j": 6,
+   "recipes": [
+    17,
+    19
+   ],
+   "dE": 0.1332
+  },
+  {
+   "i": 1,
+   "j": 3,
+   "recipes": [
+    16,
+    48
+   ],
+   "dE": 0.119
+  },
+  {
+   "i": 1,
+   "j": 7,
+   "recipes": [
+    16,
+    18
+   ],
+   "dE": 0.1062
+  },
+  {
+   "i": 1,
+   "j": 6,
+   "recipes": [
+    16,
+    19
+   ],
+   "dE": 0.1058
+  },
+  {
+   "i": 3,
+   "j": 9,
+   "recipes": [
+    48,
+    47
+   ],
+   "dE": 0.0955
+  },
+  {
+   "i": 3,
+   "j": 14,
+   "recipes": [
+    48,
+    14
+   ],
+   "dE": 0.0871
+  }
+ ]
+}
