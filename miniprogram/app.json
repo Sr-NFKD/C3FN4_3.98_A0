@@ -2,12 +2,12 @@
   "pages": ["pages/index/index"],
   "window": {
     "navigationBarTextStyle": "@navText",
-    "navigationBarTitleText": "墨映",
+    "navigationBarTitleText": "墨映六色",
     "navigationBarBackgroundColor": "@pageBackground",
     "backgroundColor": "@pageBackground"
   },
   "permission": {
-    "scope.bluetooth": {"desc": "用于连接你的四色墨水屏并发送图片"}
+    "scope.bluetooth": {"desc": "用于连接你的六色墨水屏并发送图片"}
   },
   "darkmode": true,
   "themeLocation": "theme.json",

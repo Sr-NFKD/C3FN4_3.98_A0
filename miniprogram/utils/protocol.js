@@ -1,8 +1,8 @@
 // Same EP v1 wire format as the Android application and ESP32-C3 firmware.
-const WIDTH = 768, HEIGHT = 552, FRAME_SIZE = WIDTH * HEIGHT / 4
-const uuid = id => `7b4d000${id}-6a6c-4c61-9f20-65706463616c`
+const WIDTH = 768, HEIGHT = 552, FRAME_SIZE = WIDTH * HEIGHT / 2
+const uuid = id => `7b46000${id}-6a6c-4c61-9f20-65706463616c`
 const UUID = { service: uuid(1), control: uuid(2), notify: uuid(3), data: uuid(4), status: uuid(5) }
-const CMD = { INFO: 1, MODE: 3, BEGIN: 10, DATA: 11, END: 12, ABORT: 13 }
+const CMD = { INFO: 1, BEGIN: 10, DATA: 11, END: 12, ABORT: 13 }
 function view(bytes) { return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength) }
 function u32(bytes, offset) {
   if (offset < 0 || offset + 4 > bytes.length) throw Error('设备响应不完整')
@@ -59,27 +59,17 @@ class Stream {
   }
 }
 function parseInfo(p) {
-  if (p.length < 46 || p[0] !== 0 || p[1] !== 1 || p[2] > 3 || p[4] > 3) throw Error('设备信息协议不匹配')
-  let pos = 30
-  for (let i = 0; i < 2; i++) {
-    if (pos >= p.length) throw Error('设备信息不完整')
-    pos += 1 + p[pos]
-  }
-  if (p.length - pos !== 14) throw Error('设备信息字段错误')
-  const info = { mode: p[2], slot: p[4], uploadActive: !!p[pos], uploadSlot: p[pos + 1],
-    photoId: u32(p, pos + 2), total: u32(p, pos + 6), offset: u32(p, pos + 10) }
-  if (info.uploadActive && (info.uploadSlot > 3 || info.total !== FRAME_SIZE || info.offset > info.total))
-    throw Error('设备上传状态错误')
-  return info
+  if (p.length !== 7 || p[0] !== 0 || p[1] !== 2 || p[2] > 1) throw Error('请连接 YRD0400-Photo 六色固件')
+  return { uploadActive: p[2] === 1, photoId: u32(p, 3) }
 }
 function parseStatus(p) {
-  if (p.length !== 20 || p[0] !== 1 || p[1] > 4 || u32(p, 4) > FRAME_SIZE ||
+  if (p.length !== 20 || p[0] !== 1 || p[1] > 4 || p[3] !== 6 || u32(p, 4) > FRAME_SIZE ||
       u32(p, 8) !== FRAME_SIZE || view(p).getUint16(12, true) !== WIDTH || view(p).getUint16(14, true) !== HEIGHT)
     throw Error('设备屏幕规格不匹配')
   return { state: p[1], error: p[2], received: u32(p, 4), crc: u32(p, 16) }
 }
 function begin(frame, photoId, slot) {
-  if (frame.length !== FRAME_SIZE || slot < 0 || slot > 3) throw Error('图片帧或槽位错误')
+  if (frame.length !== FRAME_SIZE || slot !== 0) throw Error('图片帧或槽位错误')
   const b = new Uint8Array(13)
   b.set(int32(photoId)); b[4] = slot; b.set(int32(frame.length), 5); b.set(int32(crc32(frame)), 9)
   return b

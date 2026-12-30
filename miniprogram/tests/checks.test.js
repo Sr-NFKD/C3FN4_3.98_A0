@@ -19,10 +19,10 @@ test('EP CRCs, frame boundaries and fragmented/corrupted notifications', () => {
   stream.feed(P.encode(1, 2, bytes), p => packets.push(p)); assert.equal(packets.length, 3)
 })
 
-test('all negotiated packet sizes reconstruct the 105984-byte framebuffer', () => {
+test('all negotiated packet sizes reconstruct the 211968-byte framebuffer', () => {
   const frame = Uint8Array.from({ length: P.FRAME_SIZE }, (_, i) => i % 251)
-  const begin = P.begin(frame, 0xfedcba98, 3)
-  assert.equal(P.u32(begin, 0), 0xfedcba98); assert.equal(begin[4], 3)
+  const begin = P.begin(frame, 0xfedcba98, 0)
+  assert.equal(P.u32(begin, 0), 0xfedcba98); assert.equal(begin[4], 0)
   assert.equal(P.u32(begin, 5), frame.length); assert.equal(P.u32(begin, 9), P.crc32(frame))
   for (const mtu of [23, 185, 247, 517]) {
     const received = new Uint8Array(frame.length)
@@ -38,24 +38,36 @@ test('all negotiated packet sizes reconstruct the 105984-byte framebuffer', () =
   assert.throws(() => P.chunk(frame, frame.length, 23))
 })
 
-test('fit, rotation, zoom, four-colour packing and preview agree', async () => {
+test('fit, rotation, zoom, six-colour packing and preview agree', async () => {
   for (const rotation of [0, 90, 180, 270]) {
     const scale = Image.scale(1200, 800, rotation, 100)
-    const width = rotation % 180 ? 552 : 768, height = rotation % 180 ? 768 : 552
+    const width = rotation % 180 ? 768 : 552, height = rotation % 180 ? 552 : 768
     assert.ok(1200 * scale <= width + .001 && 800 * scale <= height + .001)
     assert.ok(Math.abs(Image.scale(1200, 800, rotation, 300) - scale * 3) < 0.000001)
     assert.ok(Math.abs(Image.scale(1200, 800, rotation, 25) - scale / 4) < 0.000001)
   }
   assert.throws(() => Image.scale(1200, 800, 45, 100))
-  const rgba = new Uint8ClampedArray([0,0,0,255, 255,255,255,255, 255,255,0,255, 255,0,0,255])
-  assert.deepEqual(await Image.quantize(rgba, 4, 1, true, false), new Uint8Array([0x1b]))
+  const rgba = new Uint8ClampedArray([0,0,0,255, 255,255,255,255, 255,255,0,255, 255,0,0,255, 0,0,255,255, 0,255,0,255])
+  assert.deepEqual(await Image.quantize(rgba, 6, 1, true, false), new Uint8Array([0x01, 0x23, 0x56]))
   const white = new Uint8ClampedArray(P.WIDTH * P.HEIGHT * 4); white.fill(255)
   const frame = await Image.quantize(white, P.WIDTH, P.HEIGHT, true, false)
-  assert.equal(frame.length, P.FRAME_SIZE); assert.ok(frame.every(value => value === 0x55))
+  assert.equal(frame.length, P.FRAME_SIZE); assert.ok(frame.every(value => value === 0x11))
   const pixels = Uint8ClampedArray.from({ length: 8 * 8 * 4 }, (_, i) => i % 4 === 3 ? 255 : (i * 17) % 256)
   const packed = await Image.quantize(pixels, 8, 8, true, true)
-  for (let i = 0; i < 64; i++) assert.deepEqual(Array.from(pixels.subarray(i * 4, i * 4 + 3)), Image.COLORS[(packed[i >> 2] >> (6 - 2 * (i % 4))) & 3])
-  await assert.rejects(Image.quantize(rgba, 4, 1, false, false, () => true))
+  for (let i = 0; i < 64; i++) assert.deepEqual(Array.from(pixels.subarray(i * 4, i * 4 + 3)), Image.COLORS[Image.INKS.indexOf((packed[i >> 1] >> (4 - 4 * (i % 2))) & 15)])
+  await assert.rejects(Image.quantize(rgba, 6, 1, false, false, () => true))
+})
+
+test('portrait preview corners rotate into controller order, preserving both nibbles', () => {
+  const preview = new Uint8Array(P.FRAME_SIZE)
+  preview[0] = 0x13; preview[Image.WIDTH / 2 - 1] = 0x25
+  preview[preview.length - Image.WIDTH / 2] = 0x62; preview[preview.length - 1] = 0x31
+  const data = Image.panelOrder(preview)
+  assert.equal(data[0], 0x60)
+  assert.equal(data[P.WIDTH / 2 - 1], 0x01)
+  assert.equal(data[P.WIDTH / 2], 0x20)
+  assert.equal(data[data.length - 1], 0x05)
+  assert.equal(data[data.length - P.WIDTH / 2], 0x10)
 })
 
 test('independent ink depths preserve defaults, lighten each ink and match transmitted pixels', async () => {
@@ -74,7 +86,7 @@ test('independent ink depths preserve defaults, lighten each ink and match trans
         const packed = await Image.quantize(pixels, 32, 16, dither, false, undefined, { [name]: amount })
         let count = 0
         for (let i = 0; i < 512; i++) {
-          const actual = (packed[i >> 2] >> (6 - 2 * (i % 4))) & 3
+          const actual = Image.INKS.indexOf((packed[i >> 1] >> (4 - 4 * (i % 2))) & 15)
           assert.deepEqual(Array.from(pixels.subarray(i * 4, i * 4 + 3)), Image.COLORS[actual])
           assert.ok(actual === code || actual === 1)
           if (actual === code) count++
@@ -86,7 +98,7 @@ test('independent ink depths preserve defaults, lighten each ink and match trans
       if (dither) assert.ok(counts[1] > 0 && counts[1] < 512)
       const other = name === 'red' ? 'yellow' : 'red'
       const unchanged = await Image.quantize(solid.slice(), 32, 16, dither, false, undefined, { [other]: 0 })
-      assert.ok(unchanged.every(byte => byte === code * 85))
+      assert.ok(unchanged.every(byte => byte === code * 17))
     }
   }
   await assert.rejects(Image.quantize(source.slice(), 32, 16, true, false, undefined, { red: NaN }), /深浅/)
@@ -95,7 +107,7 @@ test('independent ink depths preserve defaults, lighten each ink and match trans
 class FakeDevice {
   constructor() {
     this.stream = new P.Stream(); this.offset = 0; this.active = false; this.photoId = 0
-    this.frame = new Uint8Array(P.FRAME_SIZE); this.state = 0; this.mode = 0; this.commands = []
+    this.frame = new Uint8Array(P.FRAME_SIZE); this.state = 0; this.commands = []
     this.nextBusy = false; this.dropAt = -1; this.subscribed = false
   }
   onBLECharacteristicValueChange(cb) { this.onValue = cb }
@@ -120,7 +132,7 @@ class FakeDevice {
   notifyBLECharacteristicValueChange(o) { this.subscribed = true; o.success({}) }
   readBLECharacteristicValue(o) {
     const status = new Uint8Array(20), view = new DataView(status.buffer)
-    status[0] = 1; status[1] = this.state
+    status[0] = 1; status[1] = this.state; status[3] = 6
     view.setUint32(4, this.state === 3 ? this.frame.length : 0, true)
     view.setUint32(8, this.frame.length, true); view.setUint16(12, 768, true); view.setUint16(14, 552, true)
     view.setUint32(16, P.crc32(this.frame), true)
@@ -137,10 +149,8 @@ class FakeDevice {
       let payload = new Uint8Array([0])
       if (packet.command === P.CMD.DATA && this.nextBusy) { payload[0] = 5; this.nextBusy = false }
       else if (packet.command === P.CMD.INFO) {
-        payload = new Uint8Array(46); payload[1] = 1; payload[2] = this.mode
-        payload[32] = Number(this.active); payload[33] = this.active ? 0 : 255
-        payload.set(P.int32(this.photoId), 34); payload.set(P.int32(this.frame.length), 38); payload.set(P.int32(this.offset), 42)
-      } else if (packet.command === P.CMD.MODE) this.mode = packet.payload[0]
+        payload = new Uint8Array([0, 2, Number(this.active), ...P.int32(this.photoId)])
+      }
       else if (packet.command === P.CMD.ABORT) { this.active = false; this.offset = 0 }
       else if (packet.command === P.CMD.BEGIN) {
         const id = P.u32(packet.payload, 0)
@@ -168,7 +178,7 @@ test('full BLE handshake, busy retry, verified refresh, disconnect and resume', 
   const device = new FakeDevice(), states = []
   const client = new BleClient(state => states.push(state), () => {}, device)
   await client.connect('test'); assert.equal(client.ready, true)
-  const frame = Uint8Array.from({ length: P.FRAME_SIZE }, (_, i) => (i * 23) % 256)
+  const frame = Uint8Array.from({ length: P.FRAME_SIZE }, (_, i) => [0x01, 0x23, 0x56][i % 3])
   device.nextBusy = true; device.dropAt = 2000
   await client.send(frame)
   assert.equal(client.ready, false); assert.equal(device.active, true)
@@ -180,17 +190,17 @@ test('full BLE handshake, busy retry, verified refresh, disconnect and resume', 
   assert.equal(client.ready, true); assert.deepEqual(device.frame, frame)
   assert.ok(states.some(s => s.progress >= Math.floor(before * 100 / frame.length)))
   assert.match(states.at(-1).message, /刷新完成/)
-  await client.clear(); assert.ok(device.frame.every(value => value === 0x55))
+  await client.send(new Uint8Array(P.FRAME_SIZE).fill(0x11)); assert.ok(device.frame.every(value => value === 0x11))
   await client.disconnect(); device.state = 4
   await client.connect('test'); assert.equal(client.ready, true)
-  await client.clear(); assert.ok(device.frame.every(value => value === 0x55))
+  await client.send(new Uint8Array(P.FRAME_SIZE).fill(0x11)); assert.ok(device.frame.every(value => value === 0x11))
   await client.disconnect(); client.dispose()
 })
 
 test('invalid device info and incompatible screen are rejected', () => {
   assert.throws(() => P.parseInfo(new Uint8Array(46)))
   assert.throws(() => P.parseStatus(new Uint8Array(20)))
-  const info = new Uint8Array(46); info[1] = 1; info[32] = 1; info[33] = 4
+  const info = new Uint8Array(46); info[1] = 1
   assert.throws(() => P.parseInfo(info))
 })
 
@@ -253,7 +263,7 @@ test('preview drag uses canvas coordinates, commits on release and fit resets po
   })
   const page = { ...definition, data: { ...definition.data, hasImage: true, frameReady: true },
     setData(value) { Object.assign(this.data, value) }, original: { width: 768, height: 552 },
-    canvasWidth: 384, offsetX: 0, offsetY: 0, frame: new Uint8Array([1]) }
+    canvasWidth: 276, offsetX: 0, offsetY: 0, frame: new Uint8Array([1]) }
   let draws = 0, renders = 0
   page.drawSource = () => draws++
   page.render = () => renders++

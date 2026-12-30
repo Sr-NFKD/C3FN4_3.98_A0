@@ -2,11 +2,11 @@
   <canvas type="2d" id="buffer" class="buffer" />
   <view class="header">
     <image class="logo" src="/assets/moying.png" mode="aspectFit" />
-    <view class="brand"><text class="title">墨映</text><text class="subtitle">把喜欢的画面，留在纸上。</text></view>
+    <view class="brand"><text class="title">墨映六色</text><text class="subtitle">把喜欢的画面，留在纸上。</text></view>
     <button class="theme" bindtap="changeTheme">{{appearanceLabel}} ▾</button>
   </view>
   <view class="card">
-    <view class="section-head"><text class="section-title">你的四色画布</text><text class="badge">离线也能编辑</text></view>
+    <view class="section-head"><text class="section-title">你的六色画布</text><text class="badge">离线也能编辑</text></view>
     <view class="preview-wrap">
       <canvas type="2d" id="preview" class="preview" bindtouchstart="dragStart" catchtouchmove="dragMove" bindtouchend="dragEnd" bindtouchcancel="dragEnd" style="height: {{canvasHeight}}px;" />
       <view wx:if="{{!hasImage}}" class="placeholder"><text class="placeholder-title">让画面，停留久一点</text><text>先选一张照片，不用连接设备</text></view>
@@ -26,10 +26,10 @@
       <slider min="0" max="200" step="1" value="{{depth[item.key]}}" activeColor="{{item.color}}" backgroundColor="{{theme.soft}}" block-color="{{item.color}}" block-size="22"
         data-color="{{item.key}}" bindchanging="depthChanging" bindchange="depthChanged" disabled="{{!hasImage || processing}}" />
     </view>
-    <text class="hint">100% 为原图深浅，松手后更新预览。背景太深时向左微调，开启四色抖动可保留更多层次。</text>
-    <view class="switch-row"><view><text>四色抖动</text><text class="hint">照片层次更细腻</text></view><switch checked="{{dither}}" bindchange="changeDither" color="{{theme.accent}}" disabled="{{processing}}" /></view>
+    <text class="hint">100% 为原图深浅，松手后更新预览。背景太深时向左微调，开启六色抖动可保留更多层次。</text>
+    <view class="switch-row"><view><text>六色抖动</text><text class="hint">照片层次更细腻</text></view><switch checked="{{dither}}" bindchange="changeDither" color="{{theme.accent}}" disabled="{{processing}}" /></view>
     <view class="switch-row last"><text>颜色反转</text><switch checked="{{invert}}" bindchange="changeInvert" color="{{theme.accent}}" disabled="{{processing}}" /></view>
-    <view class="swatches"><view class="swatch black"/><view class="swatch white"/><view class="swatch yellow"/><view class="swatch red"/><text>黑 · 白 · 黄 · 红</text></view>
+    <view class="swatches"><view class="swatch black"/><view class="swatch white"/><view class="swatch yellow"/><view class="swatch red"/><view class="swatch blue"/><view class="swatch green"/><text>黑 · 白 · 黄 · 红 · 蓝 · 绿</text></view>
   </view>
   <view class="card">
     <view class="section-head"><text class="section-title">连接墨水屏</text><text class="badge">{{ready ? '已连接' : 'BLE 蓝牙'}}</text></view>
@@ -44,7 +44,6 @@
     <button wx:if="{{devices.length ? !ready : false}}" class="primary connect" bindtap="connect" disabled="{{scanning ? false : busy}}">连接选中的墨水屏</button>
     <progress percent="{{progress}}" activeColor="{{theme.accent}}" backgroundColor="{{theme.soft}}" stroke-width="5" border-radius="6" show-info />
     <button class="primary send" bindtap="send" disabled="{{!ready || !frameReady || processing}}">{{ready ? '发送到墨水屏' : '连接后即可发送'}}</button>
-    <button class="text-button clear" bindtap="clear" disabled="{{!ready || processing}}">清屏为白色</button>
   </view>
   <view class="footer"><view>真机微信体验蓝牙功能 · 发送时请保持小程序在前台</view><view>传输到 100% 后，仍需等待屏幕完成刷新</view></view>
 </view>

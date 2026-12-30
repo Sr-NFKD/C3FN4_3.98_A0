@@ -31,7 +31,7 @@ class BleClient {
       if (!this.scanning) return
       for (const device of event.devices || []) {
         if (!this.devices.some(item => item.deviceId === device.deviceId)) {
-          this.devices.push({ deviceId: device.deviceId, name: device.name || device.localName || '四色墨水屏', RSSI: device.RSSI })
+          this.devices.push({ deviceId: device.deviceId, name: device.name || device.localName || '六色墨水屏', RSSI: device.RSSI })
         }
       }
       this.onDevices(this.devices.slice())
@@ -112,7 +112,7 @@ class BleClient {
       }
       const services = await this.call('getBLEDeviceServices', { deviceId }); this.alive(epoch)
       const service = services.services.find(s => equalUuid(s.uuid, P.UUID.service))
-      if (!service) throw Error('该设备不是当前协议的四色墨水屏')
+      if (!service) throw Error('该设备不是当前协议的六色墨水屏')
       this.serviceId = service.uuid
       const result = await this.call('getBLEDeviceCharacteristics', { deviceId, serviceId: this.serviceId }); this.alive(epoch)
       const find = id => result.characteristics.find(c => equalUuid(c.uuid, id))
@@ -120,7 +120,8 @@ class BleClient {
       if (!control || !data || !notify || !control.properties.write || !data.properties.write ||
           !(notify.properties.notify || notify.properties.indicate)) throw Error('设备 BLE 特征不完整或不支持有响应写入')
       this.controlId = control.uuid; this.dataId = data.uuid; this.notifyId = notify.uuid
-      this.statusId = status && status.properties.read ? status.uuid : null
+      if (!status || !status.properties.read) throw Error('设备缺少刷新状态特征')
+      this.statusId = status.uuid
       this.mtu = 23
       const system = this.api.getDeviceInfo ? this.api.getDeviceInfo() : this.api.getSystemInfoSync()
       if (system.platform === 'android' && this.api.setBLEMTU)
@@ -134,8 +135,7 @@ class BleClient {
         characteristicId: this.notifyId, state: true })
       await sleep(150); this.alive(epoch)
       this.info = P.parseInfo(await this.request(P.CMD.INFO, new Uint8Array(0), Date.now() + 30000, epoch))
-      if (this.statusId) await this.waitForScreen(epoch)
-      else this.state('已连接 · EPD-Calendar', true, false)
+      await this.waitForScreen(epoch)
     } catch (error) { if (epoch === this.epoch) await this.disconnect(error.message) }
   }
   async exchange(command, sequence, payload, epoch) {
@@ -200,7 +200,7 @@ class BleClient {
       const status = await this.readStatus(epoch)
       if (status.state === 4) {
         if (session) throw Error('屏幕刷新失败，请检查设备后重新发送')
-        // A failed previous refresh must not prevent a new upload or clear.
+        // A failed previous refresh must not prevent a new upload.
         this.state('设备上次刷新失败，检查接线后可以重新发送', true, false)
         return
       }
@@ -208,7 +208,7 @@ class BleClient {
         if (waiting && status.state !== 3) throw Error('设备尚未完成刷新，请重连确认')
         if (session && (status.received !== session.frame.length || status.crc !== P.crc32(session.frame)))
           throw Error('设备图片校验结果不一致')
-        this.state(waiting ? '刷新完成，可以发送下一张图片' : '已连接 · 768 × 552 四色墨水屏', true, false, waiting ? 100 : 0)
+        this.state(waiting ? '刷新完成，可以发送下一张图片' : '已连接 · 552 × 768 六色墨水屏', true, false, waiting ? 100 : 0)
         return
       }
       waiting = true; this.state('墨水屏正在刷新，请等待完成…', false, true, 100)
@@ -225,11 +225,10 @@ class BleClient {
     const session = this.session, frame = session.frame, deadline = Date.now() + 900000
     this.state('正在准备传图…')
     try {
-      // Read live mode/slot/upload state before each transfer, including after a clear.
+      // Check whether the device is still receiving a previous image.
       const info = P.parseInfo(await this.request(P.CMD.INFO, new Uint8Array(0), deadline, epoch))
-      const slot = info.uploadActive && info.photoId === session.id ? info.uploadSlot : info.slot
+      const slot = 0
       if (info.uploadActive && info.photoId !== session.id) await this.request(P.CMD.ABORT, new Uint8Array(0), deadline, epoch)
-      if (info.mode !== 1) await this.request(P.CMD.MODE, new Uint8Array([1]), deadline, epoch)
       const begin = await this.request(P.CMD.BEGIN, P.begin(frame, session.id, slot), deadline, epoch)
       if (begin.length !== 10 || begin[1] !== slot || P.u32(begin, 6) !== frame.length) throw Error('设备上传规格不匹配')
       let offset = P.u32(begin, 2)
@@ -244,16 +243,14 @@ class BleClient {
         offset = next; const progress = Math.floor(offset * 100 / frame.length)
         this.state(`正在传输图片 ${progress}%`, false, true, progress)
       }
-      this.state('传输完成，正在校验和保存…', false, true, 100)
+      this.state('传输完成，正在校验…', false, true, 100)
       const end = await this.request(P.CMD.END, P.int32(P.crc32(frame)), deadline, epoch)
       if (end.length !== 10 || end[1] !== slot || P.u32(end, 2) !== session.id || P.u32(end, 6) !== frame.length)
         throw Error('设备提交结果不匹配')
-      if (this.statusId) await this.waitForScreen(epoch, session)
-      else this.state('图片已保存，设备已安排刷新', true, false, 100)
+      await this.waitForScreen(epoch, session)
       this.session = null
     } catch (error) { if (epoch === this.epoch) await this.disconnect(error.message) }
   }
-  async clear() { const frame = new Uint8Array(P.FRAME_SIZE); frame.fill(0x55); await this.send(frame) }
   dispose() {
     this.disconnect()
     this.api.offBLECharacteristicValueChange(this.valueHandler)

@@ -11,14 +11,6 @@
                 android:src="@drawable/ic_moying" android:importantForAccessibility="no" />
             <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                 android:layout_marginStart="8dp" android:text="@string/app_name" android:textSize="30sp" android:textStyle="bold" />
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:orientation="vertical" android:gravity="end">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/phone_time" android:textSize="13sp" />
-                <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:format12Hour="HH:mm:ss" android:format24Hour="HH:mm:ss"
-                    android:fontFamily="monospace" android:textSize="23sp" />
-            </LinearLayout>
         </LinearLayout>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
             android:text="@string/brand_tagline" android:textColor="#746E64" android:textSize="16sp" />
@@ -33,12 +25,6 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
             <Button android:id="@+id/connect" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="连接" />
             <Button android:id="@+id/disconnect" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="断开" />
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-            <Button android:id="@+id/seconds_clock" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="@string/seconds_test" />
-            <Button android:id="@+id/display_settings" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="@string/screen_settings" />
         </LinearLayout>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
             android:text="图片预览" android:textSize="20sp" android:textStyle="bold" android:textColor="#24211D" />
@@ -97,11 +83,8 @@
         <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent" android:layout_height="16dp" android:max="100" android:contentDescription="图片传输进度" />
         <Button android:id="@+id/send" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/dither_upload" />
-        <Button android:id="@+id/clear" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="清屏为白色" />
-        <Button android:id="@+id/update_firmware" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp" android:text="选择固件并更新设备" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-            android:text="发送时请保持手机靠近设备。传输完成后仍需等待屏幕刷新；应用提示完成前，请勿关闭设备电源。"
+            android:text="发送时请保持手机靠近设备。传输完成后仍需等待屏幕刷新，应用提示完成前，请勿关闭设备电源。"
             android:textColor="#746E64" android:textSize="14sp" />
     </LinearLayout>
 </ScrollView>

@@ -1,4 +1,4 @@
-/* Upstream wire protocol on ESP-IDF's native NimBLE C API. */
+/* YRD0400 photo service, EP framing over native NimBLE. */
 #include "ble_service.h"
 #include "ble_epaper.h"
 #include <string.h>
@@ -13,7 +13,7 @@
 #include "freertos/task.h"
 
 #define UUID(n) BLE_UUID128_INIT(0x6c,0x61,0x63,0x64,0x70,0x65,0x20,0x9f, \
-                                0x61,0x4c,0x6c,0x6a,n,0x00,0x4d,0x7b)
+                                0x61,0x4c,0x6c,0x6a,n,0x00,0x46,0x7b)
 static const ble_uuid128_t service_uuid = UUID(1), control_uuid = UUID(2),
     notify_uuid = UUID(3), image_uuid = UUID(4), status_uuid = UUID(5);
 static ble_proto_stream_t control_stream, image_stream;
@@ -25,7 +25,7 @@ static bool subscribed;
 static void frame_received(const ble_frame_view_t *frame, void *ctx)
 {
     bool image = ctx != NULL;
-    if (image == (frame->type == BLE_CMD_PHOTO_DATA || frame->type == BLE_CMD_OTA_DATA))
+    if (image == (frame->type == BLE_CMD_PHOTO_DATA))
         ble_gatt_dispatch_frame(frame);
 }
 static void reset_streams(void)
@@ -90,7 +90,7 @@ static void advertise(void)
         .conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
     rc = ble_gap_adv_start(address_type, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
     if (rc) ESP_LOGE("ble_service", "advertising failed: %d", rc);
-    else ESP_LOGI("ble_service", "advertising EPD-Calendar; service=%s", BLE_GATT_SERVICE_UUID);
+    else ESP_LOGI("ble_service", "advertising YRD0400-Photo; service=%s", BLE_GATT_SERVICE_UUID);
 }
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
@@ -140,7 +140,7 @@ int ble_service_start(ble_gatt_rx_cb_t callback, void *ctx)
     ble_svc_gatt_init();
     reset_streams();
     if (ble_gatt_init(&gatt, callback, ctx) || ble_gatts_count_cfg(services) ||
-        ble_gatts_add_svcs(services) || ble_svc_gap_device_name_set("EPD-Calendar")) return -1;
+        ble_gatts_add_svcs(services) || ble_svc_gap_device_name_set("YRD0400-Photo")) return -1;
     ble_hs_cfg.sync_cb = on_sync;
     nimble_port_freertos_init(host_task);
     return 0;

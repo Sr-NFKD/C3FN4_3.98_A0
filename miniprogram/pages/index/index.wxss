@@ -29,13 +29,13 @@ switch { transform: scale(.85); transform-origin: right; }
 .swatches { display: flex; align-items: center; gap: 10rpx; padding-top: 14rpx; }
 .swatch { width: 22rpx; height: 22rpx; border-radius: 7rpx; }
 .black { background: #242d2b; }.white { background: #fff; border: 1rpx solid #dedbd4; }.yellow { background: #d9ac37; }.red { background: #b44945; }
+.blue { background: #2059c7; }.green { background: #289653; }
 .swatches text { font-size: 20rpx; opacity: .6; margin-left: 7rpx; }
 .connection-message { display: block; font-size: 25rpx; line-height: 1.7; margin-bottom: 20rpx; min-height: 44rpx; }
 .device-picker { font-size: 23rpx; padding: 20rpx 0; overflow-wrap: anywhere; }
 .connect { margin: 8rpx 0 20rpx; }
 progress { margin: 28rpx 0; font-size: 22rpx; }
 .send { margin-top: 16rpx; font-size: 30rpx; line-height: 3; }
-.clear { margin-top: 12rpx; }
 .footer { display: block; font-size: 21rpx; opacity: .6; text-align: center; line-height: 1.8; padding-top: 8rpx; }
 
-.buffer { position: fixed; left: -2000px; top: -2000px; width: 768px; height: 552px; pointer-events: none; }
+.buffer { position: fixed; left: -2000px; top: -2000px; width: 552px; height: 768px; pointer-events: none; }

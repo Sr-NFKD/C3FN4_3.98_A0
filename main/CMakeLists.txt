@@ -1,3 +1,1 @@
-idf_component_register(SRCS "app_main.c"
-                       INCLUDE_DIRS "."
-                       REQUIRES bsp ble_epaper firmware_update)
+idf_component_register(SRCS "app_main.c" INCLUDE_DIRS "." REQUIRES bsp ble_epaper nvs_flash)

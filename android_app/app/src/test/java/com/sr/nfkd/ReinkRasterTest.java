@@ -5,15 +5,6 @@ import java.util.Arrays;
 import static org.junit.Assert.*;
 
 public class ReinkRasterTest {
-    @Test public void uploadChoiceUsesDitheringAndKeepsCompactGrayWhenSelected() {
-        int[] normal = {ReinkRaster.MODE_GOLD, ReinkRaster.MODE_TEXTURE, ReinkRaster.MODE_GOLD,
-                ReinkRaster.MODE_INK, ReinkRaster.MODE_GOLD, ReinkRaster.MODE_GOLD};
-        for (int selected = 0; selected < normal.length; selected++) {
-            assertEquals(normal[selected], FrameCodec.uploadStyle(selected, false));
-            assertEquals(selected == FrameCodec.MODE_R39_COMPACT ? FrameCodec.MODE_R39_COMPACT : FrameCodec.MODE_R39_NATIVE,
-                    FrameCodec.uploadStyle(selected, true));
-        }
-    }
     @Test public void allStylesMatchUpstreamGoldenImages() throws Exception {
         // Generated from upstream blob 0566be301c9b14121c192c59627379c556c0f737.
         String[] hashes = {
@@ -35,13 +26,13 @@ public class ReinkRasterTest {
         int[] source = new int[32 * 16];
         for (int i = 0; i < source.length; i++) source[i] = i * 0x1234567 + 0x23456789;
         for (int mode = 0; mode < 4; mode++) {
-            byte[] expected = ReinkRaster.quantize(source, 32, 16, mode);
+            byte[] expected = ReinkRaster.quantizeSix(source, 32, 16, mode);
             int[] preview = source.clone();
             byte[] frame = FrameCodec.encode(preview, 32, 16, mode, false, 100, 100, 100);
             for (int i = 0; i < source.length; i++) {
-                int code = (frame[i / 4] >>> (6 - 2 * (i % 4))) & 3;
-                assertEquals(expected[i], code);
-                assertEquals(FrameCodec.COLORS[code], preview[i]);
+                int code = (frame[i / 2] >>> (4 - 4 * (i % 2))) & 15;
+                assertEquals(FrameCodec.INK_CODES[expected[i]], code);
+                assertEquals(FrameCodec.COLORS[expected[i]], preview[i]);
             }
         }
     }
@@ -51,9 +42,17 @@ public class ReinkRasterTest {
         Arrays.fill(transparent, 0x00123456);
         for (int mode = 0; mode < 4; mode++) {
             byte[] frame = FrameCodec.encode(transparent.clone(), 552, 768, mode, false, 100, 100, 100);
-            assertEquals(105984, frame.length);
-            for (byte value : frame) assertEquals(0x55, value & 255);
+            assertEquals(211968, frame.length);
+            for (byte value : frame) assertEquals(0x11, value & 255);
         }
+    }
+
+    @Test public void neutralGreyUsesOnlyBlackAndWhite() {
+        int[] pixels = new int[32 * 16];
+        Arrays.fill(pixels, 0xff808080);
+        byte[] original = FrameCodec.encode(pixels, 32, 16, true, false);
+        for (int p : pixels) assertTrue(p == 0xff000000 || p == 0xffffffff);
+        for (byte b : original) assertEquals(0, b & 0xee);
     }
 
     @Test public void invalidModesAndDimensionsAreRejected() {

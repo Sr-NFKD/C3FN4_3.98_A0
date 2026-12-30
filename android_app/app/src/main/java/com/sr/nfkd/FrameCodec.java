@@ -1,15 +1,9 @@
 package com.sr.nfkd;
 
 final class FrameCodec {
-    static final int MODE_R39_NATIVE = 4, MODE_R39_COMPACT = 5, MODE_R39_CALIBRATED = 6, MODE_R39_PINK = 7;
-    static int uploadStyle(int selected, boolean gray) {
-        if (gray && (selected == MODE_R39_CALIBRATED || selected == MODE_R39_PINK)) return selected;
-        if (gray) return selected == MODE_R39_COMPACT ? MODE_R39_COMPACT : MODE_R39_NATIVE;
-        if (selected == ReinkRaster.MODE_TEXTURE || selected == ReinkRaster.MODE_INK) return selected;
-        return ReinkRaster.MODE_GOLD;
-    }
     // Transport/preview colours; ReinkRaster uses its own screen palette for matching.
-    static final int[] COLORS = {0xff000000, 0xffffffff, 0xffffff00, 0xffff0000};
+    static final int[] COLORS = {0xff000000, 0xffffffff, 0xffffff00, 0xffff0000, 0xff0000ff, 0xff00ff00};
+    static final int[] INK_CODES = {0, 1, 2, 3, 5, 6};
     static byte[] encode(int[] pixels, int width, int height, boolean dither, boolean invert) {
         return encode(pixels, width, height, dither, invert, 100, 100, 100);
     }
@@ -20,13 +14,9 @@ final class FrameCodec {
     }
     static byte[] encode(int[] pixels, int width, int height, int mode, boolean invert,
                          int redDepth, int blackDepth, int yellowDepth) {
-        return encode(pixels, width, height, mode, invert, redDepth, blackDepth, yellowDepth, null);
-    }
-    static byte[] encode(int[] pixels, int width, int height, int mode, boolean invert,
-                         int redDepth, int blackDepth, int yellowDepth, byte[] calibration) {
         if (pixels == null || width <= 0 || height <= 0 || (long)width * height != pixels.length
-                || (pixels.length & 3) != 0) throw new IllegalArgumentException("图片尺寸错误");
-        if (mode < 0 || mode > MODE_R39_PINK)
+                || (pixels.length & 1) != 0) throw new IllegalArgumentException("图片尺寸错误");
+        if (mode < 0 || mode >= ReinkRaster.MODES.length)
             throw new IllegalArgumentException("图片风格错误");
         if (redDepth < 0 || redDepth > 200 || blackDepth < 0 || blackDepth > 200
                 || yellowDepth < 0 || yellowDepth > 200)
@@ -49,16 +39,12 @@ final class FrameCodec {
                         | (channel(g - black - red) << 8) | channel(b - black - red - yellow);
             }
         }
-        if (mode == MODE_R39_CALIBRATED || mode == MODE_R39_PINK)
-            return R39Calibrated.encode(source, pixels, width, calibration);
-        if (mode >= MODE_R39_NATIVE)
-            return R39Photo.encode(source, pixels, width, height, mode == MODE_R39_NATIVE ? 1 : 4);
-        byte[] codes = ReinkRaster.quantize(source, width, height, mode);
-        byte[] packed = new byte[pixels.length / 4];
+        byte[] codes = ReinkRaster.quantizeSix(source, width, height, mode);
+        byte[] packed = new byte[pixels.length / 2];
         for (int i = 0; i < pixels.length; i++) {
-            int code = codes[i] & 3;
+            int code = codes[i];
             pixels[i] = COLORS[code];
-            packed[i / 4] |= (byte)(code << (6 - (i % 4) * 2));
+            packed[i / 2] |= (byte)(INK_CODES[code] << (4 - (i % 2) * 4));
         }
         return packed;
     }

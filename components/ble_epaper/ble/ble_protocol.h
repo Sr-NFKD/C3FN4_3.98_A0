@@ -18,27 +18,10 @@ extern "C" {
 
 typedef enum {
     BLE_CMD_GET_INFO = 1,
-    BLE_CMD_SET_ROTATION,
-    BLE_CMD_SET_MODE,
-    BLE_CMD_REFRESH,
-    BLE_CMD_NEXT_PHOTO,
-    BLE_CMD_SET_TIMEZONE,
-    BLE_CMD_SET_LOCATION,
-    BLE_CMD_WIFI_SET_CREDENTIALS,
-    BLE_CMD_WEATHER_REFRESH,
-    BLE_CMD_PHOTO_BEGIN,
-    BLE_CMD_PHOTO_DATA,
-    BLE_CMD_PHOTO_END,
-    BLE_CMD_PHOTO_ABORT,
-    BLE_CMD_SET_TODAY_PLAN = 14,
-    BLE_CMD_SET_DISPLAY_EXPERIMENTS = 0x13,
-    BLE_CMD_SET_CLOCK_PAGE_REFRESH = 0x14,
-    BLE_CMD_START_SECONDS_CLOCK = 0x15,
-    BLE_CMD_SET_R39_TABLE = 0x16,
-    BLE_CMD_OTA_BEGIN = 0x20,
-    BLE_CMD_OTA_DATA = 0x21,
-    BLE_CMD_OTA_END = 0x22,
-    BLE_CMD_OTA_ABORT = 0x23,
+    BLE_CMD_PHOTO_BEGIN = 10,
+    BLE_CMD_PHOTO_DATA = 11,
+    BLE_CMD_PHOTO_END = 12,
+    BLE_CMD_PHOTO_ABORT = 13,
 } ble_command_type_t;
 
 /* Notify response type is request type | BLE_PROTO_RESPONSE_BIT. */
@@ -63,6 +46,7 @@ typedef enum {
 } ble_proto_status_t;
 
 uint16_t ble_proto_crc16_ccitt(const uint8_t *data, size_t len);
+uint32_t ble_proto_crc32_update(uint32_t previous, const uint8_t *data, size_t len);
 uint32_t ble_proto_crc32(const uint8_t *data, size_t len);
 
 ble_proto_status_t ble_proto_encode(const ble_frame_view_t *frame,
@@ -70,15 +54,6 @@ ble_proto_status_t ble_proto_encode(const ble_frame_view_t *frame,
                                     size_t *out_len);
 ble_proto_status_t ble_proto_decode(const uint8_t *data, size_t len,
                                     ble_frame_view_t *frame);
-
-/* SET_TODAY_PLAN payload is un-terminated UTF-8, at most 30 bytes. An empty
- * payload clears the plan and is normalized to the display default "无". */
-ble_proto_status_t ble_proto_decode_today_plan(const uint8_t *payload,
-                                               size_t payload_len,
-                                               char *out, size_t out_capacity);
-
-/* Sequence comparison is modulo 16 bits; equal is not newer. */
-int ble_proto_seq_is_newer(uint16_t sequence, uint16_t last_sequence);
 
 typedef void (*ble_proto_frame_cb_t)(const ble_frame_view_t *frame,
                                      void *user_ctx);

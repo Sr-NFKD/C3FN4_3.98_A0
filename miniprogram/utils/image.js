@@ -1,5 +1,8 @@
-const { WIDTH, HEIGHT } = require('./protocol')
-const COLORS = [[0, 0, 0], [255, 255, 255], [255, 255, 0], [255, 0, 0]]
+const panel = require('./protocol')
+// The editor is portrait, while the controller scans 768 pixels per row.
+const WIDTH = panel.HEIGHT, HEIGHT = panel.WIDTH
+const COLORS = [[0, 0, 0], [255, 255, 255], [255, 255, 0], [255, 0, 0], [0, 0, 255], [0, 255, 0]]
+const INKS = [0, 1, 2, 3, 5, 6]
 function scale(width, height, rotation, percent) {
   if (width <= 0 || height <= 0 || rotation % 90 || percent < 25 || percent > 300) throw Error('图片缩放参数错误')
   const sideways = rotation % 180 !== 0
@@ -7,9 +10,9 @@ function scale(width, height, rotation, percent) {
 }
 // Mutates RGBA pixels so the canvas preview is exactly the frame sent to the device.
 async function quantize(pixels, width, height, dither, invert, cancelled = () => false, depth = {}) {
-  if (pixels.length !== width * height * 4 || width <= 0 || height <= 0 || (width * height) % 4)
+  if (pixels.length !== width * height * 4 || width <= 0 || height <= 0 || (width * height) % 2)
     throw Error('图片尺寸错误')
-  const frame = new Uint8Array(width * height / 4)
+  const frame = new Uint8Array(width * height / 2)
   const adjustments = ['red', 'black', 'yellow'].map(name => {
     const value = depth[name] === undefined ? 100 : depth[name]
     if (!Number.isFinite(value) || value < 0 || value > 200) throw Error('颜色深浅参数错误')
@@ -37,15 +40,16 @@ async function quantize(pixels, width, height, dither, invert, cancelled = () =>
       values[0] -= black
       values[1] -= black + red
       values[2] -= black + red + yellow
+      const inks = values[0] === values[1] && values[1] === values[2] ? 2 : COLORS.length
       for (let c = 0; c < 3; c++)
         values[c] = Math.max(0, Math.min(255, Math.max(0, Math.min(255, values[c])) + current[slot + c]))
       let code = 0, best = Infinity
-      for (let c = 0; c < 4; c++) {
+      for (let c = 0; c < inks; c++) {
         const dr = values[0] - COLORS[c][0], dg = values[1] - COLORS[c][1], db = values[2] - COLORS[c][2]
         const distance = dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11
         if (distance < best) { best = distance; code = c }
       }
-      frame[index >> 2] |= code << (6 - 2 * (index % 4))
+      frame[index >> 1] |= INKS[code] << (4 - 4 * (index % 2))
       for (let c = 0; c < 3; c++) {
         pixels[pos + c] = COLORS[code][c]
         if (dither) {
@@ -62,4 +66,17 @@ async function quantize(pixels, width, height, dither, invert, cancelled = () =>
   }
   return frame
 }
-module.exports = { scale, quantize, COLORS }
+// The glass is portrait. Rotate clockwise to the 768-source, 552-gate scan order.
+function panelOrder(portrait) {
+  if (portrait.length !== WIDTH * HEIGHT / 2) throw Error('预览尺寸错误')
+  const result = new Uint8Array(portrait.length)
+  for (let y = 0; y < HEIGHT; ++y) {
+    for (let x = 0; x < WIDTH; ++x) {
+      const code = (portrait[(y * WIDTH + x) >> 1] >> (x % 2 ? 0 : 4)) & 15
+      const index = x * HEIGHT + HEIGHT - 1 - y
+      result[index >> 1] |= code << (index % 2 ? 0 : 4)
+    }
+  }
+  return result
+}
+module.exports = { scale, quantize, panelOrder, COLORS, INKS, WIDTH, HEIGHT }

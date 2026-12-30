@@ -1,4 +1,3 @@
-const P = require('../../utils/protocol')
 const Image = require('../../utils/image')
 const { BleClient } = require('../../utils/ble')
 const THEMES = {
@@ -12,7 +11,7 @@ const APPEARANCE_NAMES = ['浅色', '深色', '跟随系统']
 Page({
   data: {
     theme: THEMES.light, appearanceLabel: '跟随系统', devices: [], deviceIndex: 0, ready: false, busy: false, progress: 0,
-    message: '可以先选图，连接墨水屏后再发送。', imageMessage: '选一张喜欢的图片，生成四色画面。', scanning: false,
+    message: '可以先选图，连接墨水屏后再发送。', imageMessage: '选一张喜欢的图片，生成六色画面。', scanning: false,
     processing: false, hasImage: false, frameReady: false, canvasReady: false,
     zoom: 100, rotation: 0, dither: true, invert: false, canvasHeight: 230,
     depth: { red: 100, black: 100, yellow: 100 },
@@ -48,14 +47,14 @@ Page({
       const result = results[0]
       if (!result || !result.node) { this.setData({ imageMessage: '画布初始化失败，请升级微信后重试' }); return }
       this.canvas = result.node
-      this.canvas.width = P.WIDTH; this.canvas.height = P.HEIGHT
+      this.canvas.width = Image.WIDTH; this.canvas.height = Image.HEIGHT
       this.context = this.canvas.getContext('2d')
       this.canvasWidth = result.width
       this.buffer = results[1].node
-      this.buffer.width = P.WIDTH; this.buffer.height = P.HEIGHT
+      this.buffer.width = Image.WIDTH; this.buffer.height = Image.HEIGHT
       this.bufferContext = this.buffer.getContext('2d')
-      this.context.fillStyle = '#ffffff'; this.context.fillRect(0, 0, P.WIDTH, P.HEIGHT)
-      this.setData({ canvasReady: true, canvasHeight: result.width * P.HEIGHT / P.WIDTH })
+      this.context.fillStyle = '#ffffff'; this.context.fillRect(0, 0, Image.WIDTH, Image.HEIGHT)
+      this.setData({ canvasReady: true, canvasHeight: result.width * Image.HEIGHT / Image.WIDTH })
     })
   },
   readSystemTheme() {
@@ -117,14 +116,14 @@ Page({
       const { rotation, zoom, dither, invert } = this.data
       const ctx = this.bufferContext
       this.drawSource(ctx)
-      const pixels = ctx.getImageData(0, 0, P.WIDTH, P.HEIGHT)
-      const frame = await Image.quantize(pixels.data, P.WIDTH, P.HEIGHT, dither, invert,
+      const pixels = ctx.getImageData(0, 0, Image.WIDTH, Image.HEIGHT)
+      const frame = await Image.quantize(pixels.data, Image.WIDTH, Image.HEIGHT, dither, invert,
         () => this.closed || generation !== this.generation, this.data.depth)
       if (this.closed || generation !== this.generation) return
       this.context.putImageData(pixels, 0, 0)
-      this.frame = frame
+      this.frame = Image.panelOrder(frame)
       this.setData({ processing: false, frameReady: true,
-        imageMessage: `768 × 552 · ${rotation}° · ${zoom}% · 可拖动调整位置 · 103.5 KB` })
+        imageMessage: `552 × 768 · ${rotation}° · ${zoom}% · 可拖动调整位置 · 207 KiB` })
     } catch (error) {
       if (!this.closed && generation === this.generation)
         this.setData({ processing: false, frameReady: false, imageMessage: error.message || '图片处理失败' })
@@ -136,8 +135,8 @@ Page({
     const scale = Image.scale(image.width, image.height, rotation, zoom)
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, P.WIDTH, P.HEIGHT)
-    ctx.translate(P.WIDTH / 2 + this.offsetX, P.HEIGHT / 2 + this.offsetY)
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, Image.WIDTH, Image.HEIGHT)
+    ctx.translate(Image.WIDTH / 2 + this.offsetX, Image.HEIGHT / 2 + this.offsetY)
     ctx.rotate(rotation * Math.PI / 180)
     ctx.drawImage(image, -image.width * scale / 2, -image.height * scale / 2,
       image.width * scale, image.height * scale)
@@ -150,12 +149,12 @@ Page({
   },
   dragMove(event) {
     if (!this.drag || event.touches.length !== 1) return
-    const touch = event.touches[0], ratio = P.WIDTH / this.canvasWidth
+    const touch = event.touches[0], ratio = Image.WIDTH / this.canvasWidth
     const scale = Image.scale(this.original.width, this.original.height, this.data.rotation, this.data.zoom)
     const sideways = this.data.rotation % 180 !== 0
     const width = (sideways ? this.original.height : this.original.width) * scale
     const height = (sideways ? this.original.width : this.original.height) * scale
-    const limitX = (P.WIDTH + width) / 2 - 32, limitY = (P.HEIGHT + height) / 2 - 32
+    const limitX = (Image.WIDTH + width) / 2 - 32, limitY = (Image.HEIGHT + height) / 2 - 32
     this.offsetX = Math.max(-limitX, Math.min(limitX, this.drag.offsetX + (touch.x - this.drag.x) * ratio))
     this.offsetY = Math.max(-limitY, Math.min(limitY, this.drag.offsetY + (touch.y - this.drag.y) * ratio))
     this.frame = null
@@ -200,15 +199,6 @@ Page({
     if (!this.data.ready || !this.frame || this.data.processing) return
     wx.setKeepScreenOn({ keepScreenOn: true })
     try { await this.ble.send(this.frame) } finally { wx.setKeepScreenOn({ keepScreenOn: false }) }
-  },
-  clear() {
-    if (!this.data.ready) return
-    wx.showModal({ title: '清屏为白色', content: '这会用全白画面替换设备当前照片槽，是否继续？',
-      success: async result => {
-        if (!result.confirm || !this.data.ready) return
-        wx.setKeepScreenOn({ keepScreenOn: true })
-        try { await this.ble.clear() } finally { wx.setKeepScreenOn({ keepScreenOn: false }) }
-      } })
   },
   onShow() {
     if (this.appearance === 'system') { this.systemTheme = this.readSystemTheme(); this.applyTheme() }

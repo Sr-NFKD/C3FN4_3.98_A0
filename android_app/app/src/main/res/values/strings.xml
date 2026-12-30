@@ -1,42 +1,32 @@
 <resources>
-    <string name="app_name">墨映</string>
-    <string name="phone_time">手机时间</string>
-    <string name="seconds_test">秒钟局刷</string>
-    <string name="screen_settings">屏幕设置</string>
-    <string name="dither_upload">抖动上传</string>
+    <string name="app_name">墨映六色</string>
+    <string name="dither_upload">上传预览图片</string>
     <string name="brand_tagline">把喜欢的画面，留在纸上。</string>
     <string name="theme_title">选择主题颜色</string>
     <string name="theme_current">主题 · %1$s</string>
     <string-array name="theme_names">
         <item>纸白</item><item>松绿</item><item>海蓝</item><item>胭红</item>
     </string-array>
-    <string name="offline_hint">可以先选图、调整预览；连接墨水屏后再发送。</string>
+    <string name="offline_hint">可以先选图、调整预览，连接墨水屏后再发送。</string>
     <string name="zoom_value">图片大小 · %1$d%%</string>
     <string name="zoom_fit">适应屏幕</string>
     <string name="zoom_description">图片缩放比例，25% 到 300%</string>
-    <string name="zoom_hint">100% 显示完整图片；放大后超出屏幕的部分会裁切。</string>
+    <string name="zoom_hint">100% 显示完整图片，放大后超出屏幕的部分会裁切。</string>
     <string name="preview_status">552 × 768 · %1$d° · %2$d%% · %3$s</string>
     <string name="zoom_crop">居中裁切</string>
     <string name="zoom_contain">完整画面</string>
     <string name="depth_title">颜色深浅</string>
-    <string name="depth_hint">向左调浅，向右加深。全部为 100% 且关闭反转时使用所选风格的默认算法；松手后更新预览。</string>
+    <string name="depth_hint">向左调浅，向右加深。全部为 100% 且关闭反转时使用所选风格的默认算法，松手后更新预览。</string>
     <string name="style_title">出图风格</string>
     <string name="style_default_hint">原图 + Atkinson 抖动，默认照片模式。</string>
     <string-array name="image_styles">
         <item>鎏金</item><item>质感</item><item>色阶</item><item>水墨</item>
-        <item>彩色灰阶 · 原生 1×1</item><item>彩色灰阶 · 紧凑 4×4</item>
-        <item>彩色灰阶 · A1 实测</item>
-        <item>彩色灰阶 · 樱花粉</item>
     </string-array>
     <string-array name="style_hints">
         <item>原图 + Atkinson 抖动，默认照片模式。</item>
         <item>高对比调色 + Atkinson 抖动，明暗更鲜明。</item>
-        <item>四色直接量化，不抖动，适合色块与图案。</item>
-        <item>灰阶 + Atkinson 四色量化，保留原算法的色调。</item>
-        <item>每个像素独立选用 16 种配方之一。发送时自动开启彩色灰阶，预览颜色为近似值，屏幕需多轮刷新。</item>
-        <item>每个 4×4 像素块共用一个配方，减少存储占用。发送时自动开启彩色灰阶，预览颜色为近似值。</item>
-        <item>按 A1 实测混色还原照片层次。使用原生 1×1 点阵，请选「抖动灰阶上传」。预览为近似效果。</item>
-        <item>适合浅亮的花瓣。优先用粉色配方，减少红白杂点。浓粉和部分暖色会变浅。请选择「抖动灰阶上传」。</item>
+        <item>六色直接量化，不抖动，适合色块与图案。</item>
+        <item>灰阶 + Atkinson 六色量化，保留原算法的色调。</item>
     </string-array>
     <string name="depth_reset">恢复颜色深浅默认值</string>
     <string name="red_depth">红色 · %1$d%%</string>

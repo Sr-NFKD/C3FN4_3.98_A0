@@ -21,6 +21,6 @@ public class ExampleInstrumentedTest {
     public void useAppContext() {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertEquals("com.sr.nfkd", appContext.getPackageName());
+        assertEquals("com.sr.nfkd.yrd0400", appContext.getPackageName());
     }
 }

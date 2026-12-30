@@ -31,7 +31,12 @@ uint16_t ble_proto_crc16_ccitt(const uint8_t *data, size_t len)
 
 uint32_t ble_proto_crc32(const uint8_t *data, size_t len)
 {
-    uint32_t crc = 0xffffffffu;
+    return ble_proto_crc32_update(0, data, len);
+}
+
+uint32_t ble_proto_crc32_update(uint32_t previous, const uint8_t *data, size_t len)
+{
+    uint32_t crc = ~previous;
     if (!data && len != 0) {
         return 0;
     }
@@ -42,66 +47,6 @@ uint32_t ble_proto_crc32(const uint8_t *data, size_t len)
         }
     }
     return ~crc;
-}
-
-static int valid_utf8_text(const uint8_t *text, size_t length)
-{
-    size_t i = 0;
-    while (i < length) {
-        const uint8_t lead = text[i];
-        if (lead < 0x80u) {
-            if (lead < 0x20u || lead == 0x7fu) return 0;
-            ++i;
-            continue;
-        }
-        unsigned extra;
-        uint32_t codepoint;
-        if (lead >= 0xc2u && lead <= 0xdfu) {
-            extra = 1;
-            codepoint = lead & 0x1fu;
-        } else if (lead >= 0xe0u && lead <= 0xefu) {
-            extra = 2;
-            codepoint = lead & 0x0fu;
-        } else if (lead >= 0xf0u && lead <= 0xf4u) {
-            extra = 3;
-            codepoint = lead & 0x07u;
-        } else {
-            return 0;
-        }
-        if (i + extra >= length) return 0;
-        for (unsigned n = 1; n <= extra; ++n) {
-            if ((text[i + n] & 0xc0u) != 0x80u) return 0;
-            codepoint = (codepoint << 6) | (text[i + n] & 0x3fu);
-        }
-        if ((extra == 2 && codepoint < 0x800u) ||
-            (extra == 3 && codepoint < 0x10000u) ||
-            (codepoint >= 0xd800u && codepoint <= 0xdfffu) ||
-            codepoint > 0x10ffffu) {
-            return 0;
-        }
-        i += extra + 1;
-    }
-    return 1;
-}
-
-ble_proto_status_t ble_proto_decode_today_plan(const uint8_t *payload,
-                                               size_t payload_len,
-                                               char *out, size_t out_capacity)
-{
-    static const char none[] = "无";
-    if ((!payload && payload_len != 0) || !out) return BLE_PROTO_ERR_ARG;
-    if (payload_len > 30u || out_capacity < payload_len + 1u) {
-        return BLE_PROTO_ERR_LENGTH;
-    }
-    if (payload_len == 0) {
-        if (out_capacity < sizeof(none)) return BLE_PROTO_ERR_NOSPACE;
-        memcpy(out, none, sizeof(none));
-        return BLE_PROTO_OK;
-    }
-    if (!valid_utf8_text(payload, payload_len)) return BLE_PROTO_ERR_FORMAT;
-    memcpy(out, payload, payload_len);
-    out[payload_len] = '\0';
-    return BLE_PROTO_OK;
 }
 
 ble_proto_status_t ble_proto_encode(const ble_frame_view_t *frame,
@@ -167,12 +112,6 @@ ble_proto_status_t ble_proto_decode(const uint8_t *data, size_t len,
     frame->payload_len = payload_len;
     frame->payload = data + BLE_PROTO_HEADER_SIZE;
     return BLE_PROTO_OK;
-}
-
-int ble_proto_seq_is_newer(uint16_t sequence, uint16_t last_sequence)
-{
-    const uint16_t delta = (uint16_t)(sequence - last_sequence);
-    return delta != 0 && delta < 0x8000u;
 }
 
 void ble_proto_stream_init(ble_proto_stream_t *stream,

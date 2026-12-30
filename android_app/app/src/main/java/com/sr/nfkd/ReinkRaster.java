@@ -55,7 +55,8 @@ public final class ReinkRaster {
             0.0, 0.0, 0.0, 1, 0.0
     };
 
-    private static final int[] COLORS = {0xff000000, 0xffffffff, 0xfff5cd00, 0xffc80000};
+    private static final int[] COLORS = {0xff000000, 0xffffffff, 0xfff5cd00, 0xffc80000,
+            0xff0000ff, 0xff00ff00};
     /**
      * Atkinson 误差扩散核：右 1 / 右 2 / 左下 / 下 / 右下 / 下 2，每个 1/8。
      * 合计只有 6/8，剩下 2/8 是<b>故意丢掉</b>的——这是 Atkinson 的名门特征。
@@ -70,6 +71,15 @@ public final class ReinkRaster {
      * @param mode {@link #MODE_GOLD} / {@link #MODE_TEXTURE} / {@link #MODE_LEVEL} / {@link #MODE_INK}
      */
     public static byte[] quantize(int[] pixels, int width, int height, int mode) {
+        // Keep the upstream four-colour result available for regression checks.
+        return quantize(pixels, width, height, mode, 4);
+    }
+
+    static byte[] quantizeSix(int[] pixels, int width, int height, int mode) {
+        return quantize(pixels, width, height, mode, COLORS.length);
+    }
+
+    private static byte[] quantize(int[] pixels, int width, int height, int mode, int inks) {
         if (pixels == null || width < 1 || height < 1 || (long) width * height != pixels.length
                 || mode < 0 || mode >= MODES.length)
             throw new IllegalArgumentException("无效的出图参数");
@@ -80,17 +90,17 @@ public final class ReinkRaster {
         switch (mode) {
             case MODE_TEXTURE:
                 transform(red, green, blue, LOMO);
-                return dither(red, green, blue, width, height);
+                return dither(red, green, blue, width, height, inks);
             case MODE_LEVEL:
                 // 色阶：墨小佳的 RSAlgType.color，纯量化、一个点都不抖。
-                return nearestOnly(red, green, blue);
+                return nearestOnly(red, green, blue, inks);
             case MODE_INK:
                 grayscale(red, green, blue);
-                return dither(red, green, blue, width, height);
+                return dither(red, green, blue, width, height, inks);
             case MODE_GOLD:
             default:
                 // 鎏金：官方在 c2_1 屏上直接用原图，只套 Atkinson。
-                return dither(red, green, blue, width, height);
+                return dither(red, green, blue, width, height, inks);
         }
     }
 
@@ -135,16 +145,23 @@ public final class ReinkRaster {
         }
     }
 
+    // Six-ink redmean can oscillate between yellow and blue for neutral grey.
+    // Restrict neutral source pixels to black/white before propagating error.
+    private static int inkCount(double r, double g, double b, int inks) {
+        return inks == 6 && r == g && g == b ? 2 : inks;
+    }
+
     /** 纯量化，不抖动。 */
-    private static byte[] nearestOnly(double[] red, double[] green, double[] blue) {
+    private static byte[] nearestOnly(double[] red, double[] green, double[] blue, int inks) {
         byte[] codes = new byte[red.length];
         for (int index = 0; index < red.length; index++)
-            codes[index] = (byte) nearest(red[index], green[index], blue[index]);
+            codes[index] = (byte) nearest(red[index], green[index], blue[index],
+                    inkCount(red[index], green[index], blue[index], inks));
         return codes;
     }
 
     /** Atkinson 误差扩散。 */
-    private static byte[] dither(double[] red, double[] green, double[] blue, int width, int height) {
+    private static byte[] dither(double[] red, double[] green, double[] blue, int width, int height, int inks) {
         int count = red.length;
         float[] errorRed = new float[count];
         float[] errorGreen = new float[count];
@@ -157,7 +174,8 @@ public final class ReinkRaster {
                 double sampleRed = clamp(red[index] + errorRed[index]);
                 double sampleGreen = clamp(green[index] + errorGreen[index]);
                 double sampleBlue = clamp(blue[index] + errorBlue[index]);
-                int code = nearest(sampleRed, sampleGreen, sampleBlue);
+                int code = nearest(sampleRed, sampleGreen, sampleBlue,
+                        inkCount(red[index], green[index], blue[index], inks));
                 codes[index] = (byte) code;
                 int color = COLORS[code];
                 float deltaRed = (float) (sampleRed - ((color >>> 16) & 255));
@@ -183,13 +201,13 @@ public final class ReinkRaster {
      * 它在红色附近放大误差、蓝色附近收缩，选出的色跟人眼更接近，
      * 换成朴素欧氏距离会在浅肤色上明显偏向黄色。
      */
-    static int nearest(double red, double green, double blue) {
+    private static int nearest(double red, double green, double blue, int inks) {
         int sampleRed = (int) Math.round(clamp(red));
         int sampleGreen = (int) Math.round(clamp(green));
         int sampleBlue = (int) Math.round(clamp(blue));
         int best = 0;
         long bestDistance = Long.MAX_VALUE;
-        for (int index = 0; index < 4; index++) {
+        for (int index = 0; index < inks; index++) {
             int color = COLORS[index];
             int deltaRed = sampleRed - ((color >>> 16) & 255);
             int deltaGreen = sampleGreen - ((color >>> 8) & 255);

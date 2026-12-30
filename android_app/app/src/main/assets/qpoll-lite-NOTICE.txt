@@ -11,3 +11,5 @@ preview, ink-depth controls and Android style selection integrated separately.
 No upstream NFC or device-power code is included.
 
 License text: licenses/PolyForm-Noncommercial-1.0.0.txt
+
+YRD0400 adds blue and green to the matching palette and uses six-ink 4-bpp packing.

@@ -1,604 +1,114 @@
 #include "ble_commands.h"
-
 #include <string.h>
 
-#include "../app/refresh_policy.h"
-
-typedef void (*config_mutator_t)(nvs_store_config_t *config,
-                                 const void *argument);
-
-static uint32_t read_le32(const uint8_t *p)
+static uint32_t read32(const uint8_t *p)
 {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static void append_u16(ble_command_reply_t *reply, uint16_t value)
+static void write32(uint8_t *p, uint32_t value)
 {
-    reply->data[reply->length++] = (uint8_t)value;
-    reply->data[reply->length++] = (uint8_t)(value >> 8);
+    for (unsigned i = 0; i < 4; ++i) p[i] = value >> (8 * i);
 }
 
-static void append_u32(ble_command_reply_t *reply, uint32_t value)
+void photo_status(const photo_session_t *s, uint8_t out[20])
 {
-    for (unsigned i = 0; i < 4; ++i) {
-        reply->data[reply->length++] = (uint8_t)(value >> (i * 8));
-    }
+    const unsigned state = atomic_load(&s->state);
+    out[0] = 1;
+    out[1] = state;
+    out[2] = state == PHOTO_FAILED;
+    out[3] = 6;
+    write32(out + 4, s->received);
+    write32(out + 8, YRD_FRAME_BYTES);
+    write32(out + 12, YRD_WIDTH | (YRD_HEIGHT << 16));
+    write32(out + 16, s->crc);
 }
 
-static void append_u64(ble_command_reply_t *reply, uint64_t value)
+static uint8_t process(photo_session_t *s, const ble_frame_view_t *req, ble_command_reply_t *reply)
 {
-    for (unsigned i = 0; i < 8; ++i) {
-        reply->data[reply->length++] = (uint8_t)(value >> (i * 8));
-    }
-}
-
-static bool payload_is_empty(const ble_frame_view_t *frame)
-{
-    return frame->payload_len == 0;
-}
-
-static bool timezone_is_valid(const uint8_t *value, size_t length)
-{
-    if (!value || length == 0 || length > NVS_STORE_TIMEZONE_MAX ||
-        value[0] == '/' || value[length - 1] == '/') {
-        return false;
-    }
-    for (size_t i = 0; i < length; ++i) {
-        const uint8_t c = value[i];
-        const bool valid = (c >= 'a' && c <= 'z') ||
-                           (c >= 'A' && c <= 'Z') ||
-                           (c >= '0' && c <= '9') || c == '_' || c == '+' ||
-                           c == '-' || c == '.' || c == '/';
-        if (!valid || (c == '/' && i > 0 && value[i - 1] == '/')) return false;
-    }
-    return true;
-}
-
-static void set_rotation(nvs_store_config_t *config, const void *argument)
-{
-    config->rotation = *(const uint8_t *)argument;
-}
-
-static void set_mode(nvs_store_config_t *config, const void *argument)
-{
-    config->home_mode = *(const uint8_t *)argument;
-}
-
-static void set_display_experiments(nvs_store_config_t *config, const void *argument)
-{
-    const uint8_t *values = argument;
-    config->experimental_color_gray = values[0];
-    config->fast_calendar_clock = values[1];
-    config->clock_enabled = values[2];
-    config->clock_seconds = values[3];
-}
-
-static void set_clock_page_refresh(nvs_store_config_t *config, const void *argument)
-{
-    config->fast_clock_page = *(const uint8_t *)argument;
-}
-
-static void set_photo_slot(nvs_store_config_t *config, const void *argument)
-{
-    config->current_photo_slot = *(const uint8_t *)argument;
-}
-
-static void show_committed_photo(nvs_store_config_t *config, const void *argument)
-{
-    const photo_store_info_t *photo = argument;
-    config->current_photo_slot = photo->slot;
-    config->home_mode = NVS_STORE_MODE_PHOTO;
-    if (photo->length != PHOTO_STORE_BYTES) config->experimental_color_gray = 1;
-}
-
-static void set_timezone(nvs_store_config_t *config, const void *argument)
-{
-    const char *timezone = argument;
-    memset(config->timezone, 0, sizeof(config->timezone));
-    memcpy(config->timezone, timezone, strlen(timezone));
-}
-
-typedef struct {
-    int32_t latitude_e7;
-    int32_t longitude_e7;
-} location_t;
-
-typedef struct {
-    char ssid[NVS_STORE_SSID_MAX + 1];
-    char password[NVS_STORE_PASSWORD_MAX + 1];
-} wifi_credentials_t;
-
-static void set_location(nvs_store_config_t *config, const void *argument)
-{
-    const location_t *location = argument;
-    config->latitude_e7 = location->latitude_e7;
-    config->longitude_e7 = location->longitude_e7;
-}
-
-static void set_wifi_credentials(nvs_store_config_t *config,
-                                 const void *argument)
-{
-    const wifi_credentials_t *credentials = argument;
-    memset(config->wifi_ssid, 0, sizeof(config->wifi_ssid));
-    memset(config->wifi_password, 0, sizeof(config->wifi_password));
-    memcpy(config->wifi_ssid, credentials->ssid, strlen(credentials->ssid));
-    memcpy(config->wifi_password, credentials->password,
-           strlen(credentials->password));
-}
-
-static bool wifi_credential_bytes_valid(const uint8_t *value, size_t length,
-                                        size_t max_length, bool allow_empty)
-{
-    if (!value || length > max_length || (!allow_empty && length == 0)) {
-        return false;
-    }
-    for (size_t i = 0; i < length; ++i) {
-        /* The IDF Wi-Fi config is a NUL-terminated C buffer.  Reject embedded
-         * NULs and control bytes so a BLE frame cannot truncate what is saved. */
-        if (value[i] == 0 || value[i] < 0x20u || value[i] == 0x7fu) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static void enable_seconds_clock(nvs_store_config_t *config, const void *unused)
-{
-    (void)unused;
-    config->home_mode = NVS_STORE_MODE_CALENDAR_CLOCK;
-    config->clock_enabled = 1;
-    config->clock_seconds = 1;
-    config->fast_calendar_clock = 1;
-}
-
-static void set_today_plan(nvs_store_config_t *config, const void *argument)
-{
-    const char *plan = argument;
-    memset(config->today_plan, 0, sizeof(config->today_plan));
-    memcpy(config->today_plan, plan, strlen(plan));
-}
-
-static ble_command_result_t update_config(ble_commands_t *commands,
-                                          config_mutator_t mutate,
-                                          const void *argument)
-{
-    if (!commands->persist || !mutate) return BLE_COMMAND_NOT_SUPPORTED;
-    if (commands->lock && !commands->lock(commands->ctx)) {
-        return BLE_COMMAND_STATE_ERROR;
-    }
-    nvs_store_config_t updated = *commands->config;
-    mutate(&updated, argument);
-    if (!nvs_store_config_is_valid(&updated)) {
-        if (commands->unlock) commands->unlock(commands->ctx);
-        return BLE_COMMAND_INVALID;
-    }
-    if (commands->persist(&updated) != ESP_OK) {
-        if (commands->unlock) commands->unlock(commands->ctx);
-        return BLE_COMMAND_STORAGE_ERROR;
-    }
-    /* Only visible experimental settings require a new optical refresh.
-     * Ordinary operations such as PHOTO_END must still redraw the same slot. */
-    const nvs_store_config_t *previous = commands->config;
-    bool redraw = true;
-    if (mutate == set_clock_page_refresh) {
-        redraw = updated.home_mode == NVS_STORE_MODE_CLOCK &&
-                 previous->fast_clock_page != updated.fast_clock_page;
-    } else if (mutate == set_display_experiments) {
-        redraw = (updated.home_mode == NVS_STORE_MODE_PHOTO &&
-                  previous->experimental_color_gray != updated.experimental_color_gray) ||
-                 (updated.home_mode == NVS_STORE_MODE_CALENDAR_CLOCK &&
-                  (previous->clock_enabled != updated.clock_enabled ||
-                   previous->fast_calendar_clock != updated.fast_calendar_clock ||
-                   previous->clock_seconds != updated.clock_seconds));
-    }
-    *commands->config = updated;
-    if (commands->unlock) commands->unlock(commands->ctx);
-    if (redraw && commands->config_changed) commands->config_changed(commands->ctx);
-    return BLE_COMMAND_OK;
-}
-
-void ble_commands_init(ble_commands_t *commands, nvs_store_config_t *config,
-                       esp_err_t (*persist)(const nvs_store_config_t *config),
-                       bool (*lock)(void *ctx), void (*unlock)(void *ctx),
-                       void (*config_changed)(void *ctx), void *ctx)
-{
-    if (!commands) return;
-    memset(commands, 0, sizeof(*commands));
-    commands->config = config;
-    commands->persist = persist;
-    commands->lock = lock;
-    commands->unlock = unlock;
-    commands->config_changed = config_changed;
-    commands->ctx = ctx;
-}
-
-void ble_commands_set_ops(ble_commands_t *commands,
-                          const ble_commands_ops_t *ops)
-{
-    if (!commands) return;
-    if (ops) commands->ops = *ops;
-    else memset(&commands->ops, 0, sizeof(commands->ops));
-}
-
-static ble_command_result_t build_device_info(ble_commands_t *commands,
-                                              ble_command_reply_t *reply, bool extended)
-{
-    if (!commands->ops.get_runtime_info) return BLE_COMMAND_NOT_SUPPORTED;
-    nvs_store_config_t config;
-    if (commands->lock && !commands->lock(commands->ctx)) {
-        return BLE_COMMAND_STATE_ERROR;
-    }
-    config = *commands->config;
-    if (commands->unlock) commands->unlock(commands->ctx);
-
-    ble_runtime_info_t runtime = {0};
-    if (commands->ops.get_runtime_info(commands->ctx, &runtime) != 0) {
-        return BLE_COMMAND_STATE_ERROR;
-    }
-
-    /* GET_INFO v1 fixed fields followed by length-prefixed UTF-8 strings and
-     * the current in-RAM upload resume state. See docs/ble_protocol.md. */
-    reply->data[reply->length++] = 1u; /* info schema */
-    reply->data[reply->length++] = !extended && config.home_mode > NVS_STORE_MODE_STATUS
-        ? NVS_STORE_MODE_CALENDAR : config.home_mode;
-    reply->data[reply->length++] = config.rotation;
-    reply->data[reply->length++] = config.current_photo_slot;
-    uint8_t flags = 0;
-    if (runtime.wifi_connected) flags |= 1u << 0;
-    if (runtime.ntp_synced) flags |= 1u << 1;
-    if (runtime.weather_valid) flags |= 1u << 2;
-    if (runtime.weather_stale) flags |= 1u << 3;
-    if (runtime.wifi_credentials_present) flags |= 1u << 4;
-    reply->data[reply->length++] = flags;
-    reply->data[reply->length++] = (uint8_t)runtime.wifi_tx_power_qdbm;
-    reply->data[reply->length++] = (uint8_t)runtime.ble_tx_power_dbm;
-    append_u32(reply, config.auto_refresh_interval_sec);
-    append_u32(reply, (uint32_t)config.latitude_e7);
-    append_u32(reply, (uint32_t)config.longitude_e7);
-    append_u16(reply, (uint16_t)runtime.weather_temperature_c10);
-    append_u64(reply, runtime.weather_updated_unix);
-
-    const size_t timezone_len = strnlen(config.timezone, sizeof(config.timezone));
-    reply->data[reply->length++] = (uint8_t)timezone_len;
-    memcpy(reply->data + reply->length, config.timezone, timezone_len);
-    reply->length = (uint16_t)(reply->length + timezone_len);
-    const size_t plan_len = strnlen(config.today_plan, sizeof(config.today_plan));
-    reply->data[reply->length++] = (uint8_t)plan_len;
-    memcpy(reply->data + reply->length, config.today_plan, plan_len);
-    reply->length = (uint16_t)(reply->length + plan_len);
-
-    reply->data[reply->length++] = commands->upload.active ? 1u : 0u;
-    reply->data[reply->length++] = commands->upload.active
-                                       ? commands->upload.state.slot : 0xffu;
-    append_u32(reply, commands->upload.active
-                         ? commands->upload.state.photo_id : 0u);
-    /* The original clients require 105984 bytes for any active session.
-     * Keep the session ID visible so they can abort a different image. */
-    uint32_t total = commands->upload.active ? commands->upload.state.total_len : 0u;
-    uint32_t offset = ble_upload_next_offset(&commands->upload);
-    if (!extended && commands->upload.active && total != PHOTO_STORE_BYTES) {
-        total = PHOTO_STORE_BYTES;
-        if (offset > total) offset = total;
-    }
-    append_u32(reply, total);
-    append_u32(reply, offset);
-    if (extended) {
-        reply->data[reply->length++] = config.experimental_color_gray |
-            (config.fast_calendar_clock << 1) | (config.clock_enabled << 2) |
-            (config.clock_seconds << 3) | 0x10u | (config.fast_clock_page << 5) |
-            0x40u | (commands->ops.set_unix_time ? 0x80u : 0u); /* Local mode IDs and PHOTO_END [CRC32, 01]. */
-    }
-    return BLE_COMMAND_OK;
-}
-
-static ble_command_result_t photo_status_to_command(int status)
-{
-    switch (status) {
-    case PHOTO_STORE_OK: return BLE_COMMAND_OK;
-    case PHOTO_STORE_ERR_NO_SPACE: return BLE_COMMAND_NO_SPACE;
-    case PHOTO_STORE_ERR_IO: return BLE_COMMAND_STORAGE_ERROR;
-    case PHOTO_STORE_ERR_STATE: return BLE_COMMAND_STATE_ERROR;
-    case PHOTO_STORE_ERR_CRC: return BLE_COMMAND_INVALID;
-    default: return BLE_COMMAND_INVALID;
-    }
-}
-
-static ble_command_result_t process_uncached(ble_commands_t *commands,
-                                              const ble_frame_view_t *frame,
-                                              ble_command_reply_t *reply)
-{
-    /* The normal task path supplies a reply object.  Keep the optional
-     * discard sink in static storage so the NULL-compatible API does not
-     * consume another ~200 bytes of the command task stack. */
-    static ble_command_reply_t discarded;
-    if (!reply) reply = &discarded;
-    reply->length = 0;
-    if (!commands || !commands->config || !frame ||
-        frame->version != BLE_PROTO_VERSION ||
-        (frame->payload_len != 0 && !frame->payload) ||
-        frame->payload_len > BLE_PROTO_MAX_PAYLOAD) {
-        return BLE_COMMAND_INVALID;
-    }
-
-    switch (frame->type) {
-    case BLE_CMD_SET_R39_TABLE:
-    case BLE_CMD_OTA_BEGIN:
-    case BLE_CMD_OTA_DATA:
-    case BLE_CMD_OTA_END:
-    case BLE_CMD_OTA_ABORT:
-        return commands->ops.firmware_command
-            ? (ble_command_result_t)commands->ops.firmware_command(commands->ctx, frame,
-                                                                 reply->data, &reply->length)
-            : BLE_COMMAND_NOT_SUPPORTED;
-    case BLE_CMD_GET_INFO:
-        if (frame->payload_len == 1 && frame->payload[0] == 1) {
-            return commands->ops.custom_display_supported ? build_device_info(commands, reply, true)
-                                                         : BLE_COMMAND_NOT_SUPPORTED;
-        }
-        if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
-        return build_device_info(commands, reply, false);
-
-    case BLE_CMD_SET_ROTATION:
-        if (frame->payload_len != 1 || frame->payload[0] > 3u) {
-            return BLE_COMMAND_INVALID;
-        }
-        return update_config(commands, set_rotation, frame->payload);
-
-    case BLE_CMD_SET_MODE:
-        if (frame->payload_len != 1 ||
-            frame->payload[0] > NVS_STORE_MODE_CLOCK) {
-            return BLE_COMMAND_INVALID;
-        }
-        if (frame->payload[0] > NVS_STORE_MODE_STATUS && !commands->ops.custom_display_supported)
-            return BLE_COMMAND_NOT_SUPPORTED;
-        return update_config(commands, set_mode, frame->payload);
-
-    case BLE_CMD_SET_DISPLAY_EXPERIMENTS:
-        if (!commands->ops.custom_display_supported) return BLE_COMMAND_NOT_SUPPORTED;
-        if (frame->payload_len != 4) return BLE_COMMAND_INVALID;
-        return update_config(commands, set_display_experiments, frame->payload);
-    case BLE_CMD_START_SECONDS_CLOCK: {
-        if (!commands->ops.custom_display_supported || !commands->ops.set_unix_time)
-            return BLE_COMMAND_NOT_SUPPORTED;
-        if (frame->payload_len != 4) return BLE_COMMAND_INVALID;
-        uint32_t seconds = read_le32(frame->payload);
-        if (seconds < 1000000000u) return BLE_COMMAND_INVALID;
-        if (commands->ops.set_unix_time(seconds) != 0) return BLE_COMMAND_STATE_ERROR;
-        return update_config(commands, enable_seconds_clock, NULL);
-    }
-    case BLE_CMD_SET_CLOCK_PAGE_REFRESH:
-        if (!commands->ops.custom_display_supported) return BLE_COMMAND_NOT_SUPPORTED;
-        if (frame->payload_len != 1) return BLE_COMMAND_INVALID;
-        return update_config(commands, set_clock_page_refresh, frame->payload);
-    case BLE_CMD_REFRESH:
-        if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
-        if (!commands->ops.request_refresh) return BLE_COMMAND_NOT_SUPPORTED;
-        return commands->ops.request_refresh(commands->ctx, REFRESH_REASON_BLE,
-                                             true) == 0
-                   ? BLE_COMMAND_OK : BLE_COMMAND_BUSY;
-
-    case BLE_CMD_NEXT_PHOTO: {
-        if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
-        uint8_t next;
-        if (commands->lock && !commands->lock(commands->ctx)) {
-            return BLE_COMMAND_STATE_ERROR;
-        }
-        next = (uint8_t)((commands->config->current_photo_slot + 1u) %
-                         PHOTO_STORE_SLOT_COUNT);
-        if (commands->unlock) commands->unlock(commands->ctx);
-        const ble_command_result_t status = update_config(commands,
-                                                          set_photo_slot,
-                                                          &next);
-        if (status == BLE_COMMAND_OK) reply->data[reply->length++] = next;
-        return status;
-    }
-
-    case BLE_CMD_SET_TIMEZONE: {
-        if (!timezone_is_valid(frame->payload, frame->payload_len)) {
-            return BLE_COMMAND_INVALID;
-        }
-        char timezone[NVS_STORE_TIMEZONE_MAX + 1] = {0};
-        memcpy(timezone, frame->payload, frame->payload_len);
-        return update_config(commands, set_timezone, timezone);
-    }
-
-    case BLE_CMD_SET_LOCATION: {
-        if (frame->payload_len != 8) return BLE_COMMAND_INVALID;
-        location_t location = {
-            .latitude_e7 = (int32_t)read_le32(frame->payload),
-            .longitude_e7 = (int32_t)read_le32(frame->payload + 4),
-        };
-        const ble_command_result_t status = update_config(commands,
-                                                          set_location,
-                                                          &location);
-        if (status != BLE_COMMAND_OK) return status;
-        if (commands->ops.request_weather_refresh &&
-            commands->ops.request_weather_refresh(commands->ctx) != 0) {
-            /* The location remains committed; the next scheduled weather
-             * poll will retry if the asynchronous queue is temporarily full. */
-            return BLE_COMMAND_BUSY;
-        }
+    const uint8_t *p = req->payload;
+    const size_t len = req->payload_len;
+    const unsigned state = atomic_load(&s->state);
+    const bool active = state == PHOTO_RECEIVING;
+    uint8_t *out = reply->payload;
+    if (req->type == BLE_CMD_GET_INFO) {
+        if (len) return BLE_COMMAND_INVALID;
+        out[1] = 2; /* Photo-only schema. PHOTO_BEGIN returns the exact resume offset. */
+        out[2] = active;
+        write32(out + 3, active ? s->id : 0);
+        reply->size = 7;
         return BLE_COMMAND_OK;
     }
-
-    case BLE_CMD_WIFI_SET_CREDENTIALS: {
-        /* Payload: u8 ssid_len, u8 password_len, SSID bytes, password bytes.
-         * The credentials never travel through the console or SmartConfig. */
-        if (frame->payload_len < 2u) return BLE_COMMAND_INVALID;
-        const size_t ssid_len = frame->payload[0];
-        const size_t password_len = frame->payload[1];
-        if (ssid_len > NVS_STORE_SSID_MAX ||
-            password_len > NVS_STORE_PASSWORD_MAX ||
-            (ssid_len == 0 && password_len != 0) ||
-            frame->payload_len != 2u + ssid_len + password_len ||
-            !wifi_credential_bytes_valid(frame->payload + 2u, ssid_len,
-                                          NVS_STORE_SSID_MAX, ssid_len == 0) ||
-            !wifi_credential_bytes_valid(frame->payload + 2u + ssid_len,
-                                          password_len,
-                                          NVS_STORE_PASSWORD_MAX, true)) {
+    if (req->type < BLE_CMD_PHOTO_BEGIN || req->type > BLE_CMD_PHOTO_ABORT)
+        return BLE_COMMAND_NOT_SUPPORTED;
+    if (state == PHOTO_REFRESHING) return BLE_COMMAND_BUSY;
+    switch (req->type) {
+    case BLE_CMD_PHOTO_BEGIN:
+        if (len != 13 || p[4] != 0 || read32(p + 5) != YRD_FRAME_BYTES)
             return BLE_COMMAND_INVALID;
-        }
-        if (!commands->ops.apply_wifi_credentials) {
-            return BLE_COMMAND_NOT_SUPPORTED;
-        }
-        wifi_credentials_t credentials = {0};
-        memcpy(credentials.ssid, frame->payload + 2u, ssid_len);
-        memcpy(credentials.password, frame->payload + 2u + ssid_len,
-               password_len);
-        const ble_command_result_t status = update_config(
-            commands, set_wifi_credentials, &credentials);
-        if (status != BLE_COMMAND_OK) return status;
-        return commands->ops.apply_wifi_credentials(commands->ctx) == 0
-                   ? BLE_COMMAND_OK : BLE_COMMAND_STATE_ERROR;
-    }
-
-    case BLE_CMD_WEATHER_REFRESH:
-        if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
-        if (!commands->ops.request_weather_refresh) {
-            return BLE_COMMAND_NOT_SUPPORTED;
-        }
-        return commands->ops.request_weather_refresh(commands->ctx) == 0
-                   ? BLE_COMMAND_OK : BLE_COMMAND_BUSY;
-
-    case BLE_CMD_PHOTO_BEGIN: {
-        if (frame->payload_len != 13) return BLE_COMMAND_INVALID;
-        const photo_store_begin_t begin = {
-            .photo_id = read_le32(frame->payload),
-            .slot = frame->payload[4],
-            .total_len = read_le32(frame->payload + 5),
-            .crc32 = read_le32(frame->payload + 9),
-        };
-        if (begin.slot >= PHOTO_STORE_SLOT_COUNT ||
-            (begin.total_len != PHOTO_STORE_BYTES && begin.total_len != PHOTO_STORE_R39_BYTES &&
-             begin.total_len != PHOTO_STORE_R39_LEGACY_BYTES)) {
-            return BLE_COMMAND_INVALID;
-        }
-        if (begin.total_len != PHOTO_STORE_BYTES && !commands->ops.custom_display_supported)
-            return BLE_COMMAND_NOT_SUPPORTED;
-        if (commands->upload.active) {
-            const photo_store_upload_t *active = &commands->upload.state;
-            if (active->photo_id != begin.photo_id || active->slot != begin.slot ||
-                active->total_len != begin.total_len ||
-                active->expected_crc32 != begin.crc32) {
-                return BLE_COMMAND_BUSY;
-            }
+        if (active) {
+            if (s->id != read32(p) || s->expected_crc != read32(p + 9))
+                return BLE_COMMAND_STATE_ERROR;
         } else {
-            const int status = ble_upload_begin(&commands->upload, &begin);
-            if (status != PHOTO_STORE_OK) return photo_status_to_command(status);
+            s->id = read32(p);
+            s->expected_crc = read32(p + 9);
+            s->crc = s->received = 0;
+            atomic_store(&s->state, PHOTO_RECEIVING);
         }
-        reply->data[reply->length++] = begin.slot;
-        append_u32(reply, ble_upload_next_offset(&commands->upload));
-        append_u32(reply, begin.total_len);
+        write32(out + 2, s->received);
+        write32(out + 6, YRD_FRAME_BYTES);
+        reply->size = 10;
         return BLE_COMMAND_OK;
-    }
-
-    case BLE_CMD_PHOTO_DATA: {
-        if (frame->payload_len <= 4 || !commands->upload.active) {
-            return frame->payload_len <= 4 ? BLE_COMMAND_INVALID :
-                                            BLE_COMMAND_STATE_ERROR;
-        }
-        const uint32_t offset = read_le32(frame->payload);
-        const size_t data_len = frame->payload_len - 4u;
-        const int status = ble_upload_data(&commands->upload, offset,
-                                           frame->payload + 4, data_len);
-        if (status != PHOTO_STORE_OK) return photo_status_to_command(status);
-        append_u32(reply, ble_upload_next_offset(&commands->upload));
+    case BLE_CMD_PHOTO_DATA:
+        if (!active) return BLE_COMMAND_STATE_ERROR;
+        if (len <= 4 || read32(p) != s->received ||
+            !yrd_frame_write(&s->frame, s->received, p + 4, len - 4))
+            return BLE_COMMAND_INVALID;
+        s->crc = ble_proto_crc32_update(s->crc, p + 4, len - 4);
+        s->received += len - 4;
+        write32(out + 1, s->received);
+        reply->size = 5;
         return BLE_COMMAND_OK;
-    }
-
-    case BLE_CMD_PHOTO_END: {
-        const bool show_photo = frame->payload_len == 5 && frame->payload[4] == 1;
-        if (frame->payload_len != 4 && !show_photo) return BLE_COMMAND_INVALID;
-        if (show_photo && !commands->ops.custom_display_supported) return BLE_COMMAND_NOT_SUPPORTED;
-        if (!commands->upload.active) return BLE_COMMAND_STATE_ERROR;
-        photo_store_info_t info = {0};
-        const uint32_t crc32 = read_le32(frame->payload);
-        const int status = ble_upload_end(&commands->upload, crc32, &info);
-        if (status != PHOTO_STORE_OK) {
-            ble_upload_abort(&commands->upload);
-            return photo_status_to_command(status);
-        }
-        const ble_command_result_t config_status = show_photo
-            ? update_config(commands, show_committed_photo, &info)
-            : update_config(commands, set_photo_slot, &info.slot);
-        if (config_status != BLE_COMMAND_OK) return config_status;
-        reply->data[reply->length++] = info.slot;
-        append_u32(reply, info.photo_id);
-        append_u32(reply, info.length);
-        return BLE_COMMAND_OK;
-    }
-
-    case BLE_CMD_PHOTO_ABORT:
-        if (!payload_is_empty(frame)) return BLE_COMMAND_INVALID;
-        if (!commands->upload.active) return BLE_COMMAND_STATE_ERROR;
-        ble_upload_abort(&commands->upload);
-        return BLE_COMMAND_OK;
-
-    case BLE_CMD_SET_TODAY_PLAN: {
-        char plan[NVS_STORE_TODAY_PLAN_MAX + 1] = {0};
-        if (ble_proto_decode_today_plan(frame->payload, frame->payload_len,
-                                        plan, sizeof(plan)) != BLE_PROTO_OK) {
+    case BLE_CMD_PHOTO_END:
+        if (!active || s->received != YRD_FRAME_BYTES) return BLE_COMMAND_STATE_ERROR;
+        if (len != 4 || read32(p) != s->expected_crc || s->crc != s->expected_crc) {
+            s->received = s->crc = 0;
+            atomic_store(&s->state, PHOTO_IDLE);
             return BLE_COMMAND_INVALID;
         }
-        return update_config(commands, set_today_plan, plan);
-    }
-
+        write32(out + 2, s->id);
+        write32(out + 6, s->received);
+        reply->size = 10;
+        atomic_store(&s->state, PHOTO_REFRESHING);
+        return BLE_COMMAND_OK;
+    case BLE_CMD_PHOTO_ABORT:
+        if (len) return BLE_COMMAND_INVALID;
+        if (!active) return BLE_COMMAND_STATE_ERROR;
+        s->received = s->crc = 0;
+        atomic_store(&s->state, PHOTO_IDLE);
+        return BLE_COMMAND_OK;
     default:
         return BLE_COMMAND_NOT_SUPPORTED;
     }
 }
 
-ble_command_result_t ble_commands_process_ex(ble_commands_t *commands,
-                                              const ble_frame_view_t *frame,
-                                              ble_command_reply_t *reply)
+bool photo_command(photo_session_t *s, const ble_frame_view_t *req, ble_command_reply_t *reply)
 {
-    static ble_command_reply_t discarded;
-    if (!reply) reply = &discarded;
-    reply->length = 0;
-    if (!commands || !commands->config || !frame ||
-        frame->version != BLE_PROTO_VERSION ||
-        (frame->payload_len != 0 && !frame->payload) ||
-        frame->payload_len > BLE_PROTO_MAX_PAYLOAD) {
-        return BLE_COMMAND_INVALID;
+    *reply = (ble_command_reply_t){.size = 1, .payload = {BLE_COMMAND_INVALID}};
+    if (req->version != BLE_PROTO_VERSION || req->payload_len > BLE_PROTO_MAX_PAYLOAD ||
+        (req->payload_len && !req->payload)) return false;
+    const uint32_t crc = ble_proto_crc32(req->payload, req->payload_len);
+    if (s->cached && s->sequence == req->sequence) {
+        if (s->command == req->type && s->length == req->payload_len && s->payload_crc == crc)
+            *reply = s->reply;
+        return false;
     }
-
-    const uint32_t payload_crc = ble_proto_crc32(frame->payload,
-                                                 frame->payload_len);
-    for (size_t i = 0; i < BLE_COMMAND_REPLAY_CACHE_SIZE; ++i) {
-        const ble_command_cache_entry_t *entry = &commands->replay_cache[i];
-        if (!entry->valid || entry->sequence != frame->sequence) continue;
-        if (entry->type != frame->type ||
-            entry->payload_len != frame->payload_len ||
-            entry->payload_crc32 != payload_crc) {
-            return BLE_COMMAND_INVALID;
-        }
-        *reply = entry->reply;
-        return (ble_command_result_t)entry->status;
-    }
-
-    const ble_command_result_t status = process_uncached(commands, frame, reply);
-    ble_command_cache_entry_t *entry =
-        &commands->replay_cache[commands->replay_next];
-    entry->valid = true;
-    entry->type = frame->type;
-    entry->status = (uint8_t)status;
-    entry->sequence = frame->sequence;
-    entry->payload_len = frame->payload_len;
-    entry->payload_crc32 = payload_crc;
-    entry->reply = *reply;
-    commands->replay_next = (uint8_t)((commands->replay_next + 1u) %
-                                      BLE_COMMAND_REPLAY_CACHE_SIZE);
-    return status;
-}
-
-ble_command_result_t ble_commands_process(ble_commands_t *commands,
-                                          const ble_frame_view_t *frame)
-{
-    return ble_commands_process_ex(commands, frame, NULL);
-}
-
-void ble_commands_on_frame(const ble_frame_view_t *frame, void *ctx)
-{
-    (void)ble_commands_process((ble_commands_t *)ctx, frame);
+    reply->payload[0] = process(s, req, reply);
+    s->command = req->type;
+    s->sequence = req->sequence;
+    s->length = req->payload_len;
+    s->payload_crc = crc;
+    s->reply = *reply;
+    s->cached = true;
+    return req->type == BLE_CMD_PHOTO_END && reply->payload[0] == BLE_COMMAND_OK;
 }

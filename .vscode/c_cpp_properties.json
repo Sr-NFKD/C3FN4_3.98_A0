@@ -3,7 +3,7 @@
     {
       "name": "ESP-IDF",
       "compilerPath": "",
-      "compileCommands": "a:\\Espressif-IDF\\project\\C3FN4_3.98_A0_BLE\\build_ble\\compile_commands.json",
+      "compileCommands": "a:\\Espressif-IDF\\project\\C3FN4_3.98_A0_BLE\\build_yrd0400\\compile_commands.json",
       "intelliSenseMode": "gcc-x86",
       "includePath": [
         "${workspaceFolder}/**"
