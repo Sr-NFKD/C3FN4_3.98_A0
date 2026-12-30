@@ -165,6 +165,38 @@ class EpdClient:
         if st:
             raise RuntimeError(f"OTA_END status {st}")
 
+    async def reconnect(self, timeout=30.0):
+        try:
+            if self.client:
+                await self.client.disconnect()
+        except Exception:
+            pass
+        self.buf.clear()
+        self.pending.clear()
+        await asyncio.sleep(2)
+        await self.connect(timeout=timeout)
+
+    async def upload_photo_retry(self, data: bytes, attempts=5, **kw):
+        """upload_photo with reconnect; PHOTO_BEGIN with identical params resumes at the device offset."""
+        for a in range(attempts):
+            try:
+                return await self.upload_photo(data, **kw)
+            except Exception as e:
+                if a == attempts - 1:
+                    raise
+                print(f"  upload attempt {a + 1} failed: {e!r}; reconnecting", flush=True)
+                await self.reconnect()
+
+    async def wait_refresh_retry(self, attempts=5, **kw):
+        for a in range(attempts):
+            try:
+                return await self.wait_refresh(**kw)
+            except Exception as e:
+                if a == attempts - 1:
+                    raise
+                print(f"  status poll failed: {e!r}; reconnecting", flush=True)
+                await self.reconnect()
+
     async def wait_refresh(self, timeout=900.0, poll=3.0):
         """Wait for extended status: 2 = queued/refreshing, 3 = done, 4 = failed."""
         loop = asyncio.get_running_loop()

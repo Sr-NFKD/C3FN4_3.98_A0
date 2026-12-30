@@ -471,7 +471,7 @@ public class MainActivity extends AppCompatActivity {
         int normal = FrameCodec.uploadStyle(selected, false), gray = FrameCodec.uploadStyle(selected, true);
         String[] styles = getResources().getStringArray(R.array.image_styles);
         String message = "正常抖动使用「" + styles[normal] + "」四色风格。\n" + (device.settings >= 0
-                ? "灰阶上传使用「" + styles[gray] + "」的 16 种配方。" : "当前设备固件仅支持正常抖动上传。");
+                ? "灰阶上传使用「" + styles[gray] + "」。" : "当前设备固件仅支持正常抖动上传。");
         androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("选择抖动上传方式").setMessage(message)
                 .setNegativeButton("正常抖动上传", (d, which) -> uploadImage(normal, device, generation))
@@ -510,7 +510,9 @@ public class MainActivity extends AppCompatActivity {
                         new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
                 int[] pixels = new int[width * height];
                 canvasBitmap.getPixels(pixels, 0, width, 0, 0, width, height);
-                byte[] bytes = FrameCodec.encode(pixels, width, height, style, useInvert, red, black, yellow);
+                String asset = R39Calibrated.assetFor(style);
+                byte[] profile = asset == null ? null : R39Calibrated.load(getAssets().open(asset));
+                byte[] bytes = FrameCodec.encode(pixels, width, height, style, useInvert, red, black, yellow, profile);
                 canvasBitmap.setPixels(pixels, 0, width, 0, 0, width, height);
                 Matrix portrait = new Matrix(); portrait.postRotate(-90);
                 Bitmap portraitPreview = Bitmap.createBitmap(canvasBitmap, 0, 0, width, height, portrait, false);

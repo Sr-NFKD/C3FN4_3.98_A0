@@ -25,6 +25,8 @@
     <string-array name="image_styles">
         <item>鎏金</item><item>质感</item><item>色阶</item><item>水墨</item>
         <item>彩色灰阶 · 原生 1×1</item><item>彩色灰阶 · 紧凑 4×4</item>
+        <item>彩色灰阶 · A1 实测</item>
+        <item>彩色灰阶 · 樱花粉</item>
     </string-array>
     <string-array name="style_hints">
         <item>原图 + Atkinson 抖动，默认照片模式。</item>
@@ -33,6 +35,8 @@
         <item>灰阶 + Atkinson 四色量化，保留原算法的色调。</item>
         <item>每个像素独立选用 16 种配方之一。发送时自动开启彩色灰阶，预览颜色为近似值，屏幕需多轮刷新。</item>
         <item>每个 4×4 像素块共用一个配方，减少存储占用。发送时自动开启彩色灰阶，预览颜色为近似值。</item>
+        <item>按 A1 实测混色还原照片层次。使用原生 1×1 点阵，请选「抖动灰阶上传」。预览为近似效果。</item>
+        <item>适合浅亮的花瓣。优先用粉色配方，减少红白杂点。浓粉和部分暖色会变浅。请选择「抖动灰阶上传」。</item>
     </string-array>
     <string name="depth_reset">恢复颜色深浅默认值</string>
     <string name="red_depth">红色 · %1$d%%</string>

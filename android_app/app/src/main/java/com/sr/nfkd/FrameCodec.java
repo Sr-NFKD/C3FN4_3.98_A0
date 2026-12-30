@@ -1,8 +1,9 @@
 package com.sr.nfkd;
 
 final class FrameCodec {
-    static final int MODE_R39_NATIVE = 4, MODE_R39_COMPACT = 5;
+    static final int MODE_R39_NATIVE = 4, MODE_R39_COMPACT = 5, MODE_R39_CALIBRATED = 6, MODE_R39_PINK = 7;
     static int uploadStyle(int selected, boolean gray) {
+        if (gray && (selected == MODE_R39_CALIBRATED || selected == MODE_R39_PINK)) return selected;
         if (gray) return selected == MODE_R39_COMPACT ? MODE_R39_COMPACT : MODE_R39_NATIVE;
         if (selected == ReinkRaster.MODE_TEXTURE || selected == ReinkRaster.MODE_INK) return selected;
         return ReinkRaster.MODE_GOLD;
@@ -19,9 +20,13 @@ final class FrameCodec {
     }
     static byte[] encode(int[] pixels, int width, int height, int mode, boolean invert,
                          int redDepth, int blackDepth, int yellowDepth) {
+        return encode(pixels, width, height, mode, invert, redDepth, blackDepth, yellowDepth, null);
+    }
+    static byte[] encode(int[] pixels, int width, int height, int mode, boolean invert,
+                         int redDepth, int blackDepth, int yellowDepth, byte[] calibration) {
         if (pixels == null || width <= 0 || height <= 0 || (long)width * height != pixels.length
                 || (pixels.length & 3) != 0) throw new IllegalArgumentException("图片尺寸错误");
-        if (mode < 0 || mode > MODE_R39_COMPACT)
+        if (mode < 0 || mode > MODE_R39_PINK)
             throw new IllegalArgumentException("图片风格错误");
         if (redDepth < 0 || redDepth > 200 || blackDepth < 0 || blackDepth > 200
                 || yellowDepth < 0 || yellowDepth > 200)
@@ -44,6 +49,8 @@ final class FrameCodec {
                         | (channel(g - black - red) << 8) | channel(b - black - red - yellow);
             }
         }
+        if (mode == MODE_R39_CALIBRATED || mode == MODE_R39_PINK)
+            return R39Calibrated.encode(source, pixels, width, calibration);
         if (mode >= MODE_R39_NATIVE)
             return R39Photo.encode(source, pixels, width, height, mode == MODE_R39_NATIVE ? 1 : 4);
         byte[] codes = ReinkRaster.quantize(source, width, height, mode);
