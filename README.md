@@ -1,4 +1,4 @@
-# 墨映六色 · YRD0400 图片上传
+# 墨映 · 3.98 英寸六色墨水屏蓝牙传图（YRD0400）
 
 ESP32-C3 / 4 MB，ESP-IDF 5.5.4，英瑞达 YRD0400NZ15-CNG-A0。开机只等待蓝牙，保留屏上的原图。传图成功后才会刷新。手机只提供传图和刷新状态，电脑可通过蓝牙更新固件。固件不运行日历、时钟、Wi-Fi、天气、相册或旧屏的 R39 波形。
 
@@ -38,4 +38,4 @@ node --test miniprogram/tests/checks.test.js
 
 C 主机测试编译实际 BLE 命令、帧解析、压缩、驱动和 OTA 代码，模拟 GPIO、SPI、温度、BUSYN 和备用分区。Python 测试需要 Bleak，模拟蓝牙收发，不写入设备。详情见 [BLE 协议](BLE_PROTOCOL.md) 和[来源记录](SOURCES.md)。未参与构建的历史组件、旧测试和校色工具仅供旧版参考。
 
-换屏前的 3.98 英寸 A0/A1 固件、客户端和本地校色修改存于提交 `8d1e11d`，标签 `archive/ble-3.98-before-yrd0400`。旧版可用 `git switch BLE` 查看。六色版分支为 `yrd0400-photo`。
+3.98 英寸六色版分支为 `BLE-3.98-6color`。换屏前的 A0/A1 固件、客户端和校色修改存于提交 `8d1e11d`，本地归档标签为 `archive/ble-3.98-before-yrd0400`。可用 `git show 8d1e11d:README.md` 查看旧版说明。
