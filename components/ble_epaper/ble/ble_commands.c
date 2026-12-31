@@ -1,4 +1,5 @@
 #include "ble_commands.h"
+#include "firmware_update.h"
 #include <string.h>
 
 static uint32_t read32(const uint8_t *p)
@@ -24,6 +25,47 @@ void photo_status(const photo_session_t *s, uint8_t out[20])
     write32(out + 16, s->crc);
 }
 
+static uint8_t ota_command(const ble_frame_view_t *req, ble_command_reply_t *reply)
+{
+    const uint8_t *p = req->payload;
+    const size_t len = req->payload_len;
+    esp_err_t err;
+    switch (req->type) {
+    case BLE_CMD_OTA_BEGIN:
+        if (len != 8) return BLE_COMMAND_INVALID;
+        err = firmware_update_begin(read32(p), read32(p + 4));
+        if (err == ESP_OK) {
+            write32(reply->payload + 1, firmware_update_received());
+            write32(reply->payload + 5, firmware_update_capacity());
+            reply->size = 9;
+        }
+        break;
+    case BLE_CMD_OTA_DATA:
+        if (len <= 4) return BLE_COMMAND_INVALID;
+        err = firmware_update_write(read32(p), p + 4, len - 4);
+        if (err == ESP_OK) {
+            write32(reply->payload + 1, firmware_update_received());
+            reply->size = 5;
+        }
+        break;
+    case BLE_CMD_OTA_END:
+        if (len) return BLE_COMMAND_INVALID;
+        err = firmware_update_commit();
+        break;
+    case BLE_CMD_OTA_ABORT:
+        if (len) return BLE_COMMAND_INVALID;
+        firmware_update_abort();
+        return BLE_COMMAND_OK;
+    default:
+        return BLE_COMMAND_NOT_SUPPORTED;
+    }
+    if (err == ESP_OK) return BLE_COMMAND_OK;
+    if (err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_CRC)
+        return BLE_COMMAND_INVALID;
+    if (err == ESP_ERR_INVALID_STATE || err == ESP_ERR_TIMEOUT) return BLE_COMMAND_STATE_ERROR;
+    return BLE_COMMAND_STORAGE_ERROR;
+}
+
 static uint8_t process(photo_session_t *s, const ble_frame_view_t *req, ble_command_reply_t *reply)
 {
     const uint8_t *p = req->payload;
@@ -39,9 +81,19 @@ static uint8_t process(photo_session_t *s, const ble_frame_view_t *req, ble_comm
         reply->size = 7;
         return BLE_COMMAND_OK;
     }
+    if (req->type == BLE_CMD_OTA_INFO) {
+        if (len) return BLE_COMMAND_INVALID;
+        firmware_update_identity(out + 1);
+        reply->size = 10;
+        return BLE_COMMAND_OK;
+    }
+    if (req->type >= BLE_CMD_OTA_BEGIN && req->type <= BLE_CMD_OTA_ABORT) {
+        if (active || state == PHOTO_REFRESHING) return BLE_COMMAND_BUSY;
+        return ota_command(req, reply);
+    }
     if (req->type < BLE_CMD_PHOTO_BEGIN || req->type > BLE_CMD_PHOTO_ABORT)
         return BLE_COMMAND_NOT_SUPPORTED;
-    if (state == PHOTO_REFRESHING) return BLE_COMMAND_BUSY;
+    if (state == PHOTO_REFRESHING || firmware_update_active()) return BLE_COMMAND_BUSY;
     switch (req->type) {
     case BLE_CMD_PHOTO_BEGIN:
         if (len != 13 || p[4] != 0 || read32(p + 5) != YRD_FRAME_BYTES)

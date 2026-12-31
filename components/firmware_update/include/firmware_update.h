@@ -13,4 +13,5 @@ bool firmware_update_active(void);
 uint32_t firmware_update_received(void);
 uint32_t firmware_update_capacity(void);
 void firmware_update_confirm_boot(void);
+void firmware_update_identity(uint8_t out[9]);
 esp_err_t firmware_update_schedule_restart(void);

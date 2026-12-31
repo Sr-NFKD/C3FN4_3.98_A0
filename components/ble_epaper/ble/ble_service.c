@@ -11,6 +11,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 #define UUID(n) BLE_UUID128_INIT(0x6c,0x61,0x63,0x64,0x70,0x65,0x20,0x9f, \
                                 0x61,0x4c,0x6c,0x6a,n,0x00,0x46,0x7b)
@@ -21,11 +22,12 @@ static ble_gatt_t gatt;
 static uint16_t connection = BLE_HS_CONN_HANDLE_NONE, notify_handle;
 static uint8_t address_type;
 static bool subscribed;
+static SemaphoreHandle_t advertising;
 
 static void frame_received(const ble_frame_view_t *frame, void *ctx)
 {
     bool image = ctx != NULL;
-    if (image == (frame->type == BLE_CMD_PHOTO_DATA))
+    if (image == (frame->type == BLE_CMD_PHOTO_DATA || frame->type == BLE_CMD_OTA_DATA))
         ble_gatt_dispatch_frame(frame);
 }
 static void reset_streams(void)
@@ -90,7 +92,10 @@ static void advertise(void)
         .conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
     rc = ble_gap_adv_start(address_type, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
     if (rc) ESP_LOGE("ble_service", "advertising failed: %d", rc);
-    else ESP_LOGI("ble_service", "advertising YRD0400-Photo; service=%s", BLE_GATT_SERVICE_UUID);
+    else {
+        xSemaphoreGive(advertising);
+        ESP_LOGI("ble_service", "advertising YRD0400-Photo; service=%s", BLE_GATT_SERVICE_UUID);
+    }
 }
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
@@ -135,6 +140,8 @@ static void host_task(void *arg)
 }
 int ble_service_start(ble_gatt_rx_cb_t callback, void *ctx)
 {
+    advertising = xSemaphoreCreateBinary();
+    if (!advertising) return -1;
     if (!callback || nimble_port_init() != ESP_OK) return -1;
     ble_svc_gap_init();
     ble_svc_gatt_init();
@@ -143,7 +150,8 @@ int ble_service_start(ble_gatt_rx_cb_t callback, void *ctx)
         ble_gatts_add_svcs(services) || ble_svc_gap_device_name_set("YRD0400-Photo")) return -1;
     ble_hs_cfg.sync_cb = on_sync;
     nimble_port_freertos_init(host_task);
-    return 0;
+    /* Only confirm a new OTA image once the BLE host has actually started. */
+    return xSemaphoreTake(advertising, pdMS_TO_TICKS(12000)) == pdTRUE ? 0 : -1;
 }
 int ble_service_notify(const uint8_t *frame, size_t length)
 {

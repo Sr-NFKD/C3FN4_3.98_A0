@@ -1,11 +1,11 @@
 # 墨映六色 · YRD0400 图片上传
 
-ESP32-C3 / 4 MB，ESP-IDF 5.5.4，英瑞达 YRD0400NZ15-CNG-A0。开机只等待蓝牙，保留屏上的原图。传图成功后才会刷新。固件只提供图片传输和刷新状态，不运行日历、时钟、Wi-Fi、天气、相册、OTA 或旧屏的 R39 波形。
+ESP32-C3 / 4 MB，ESP-IDF 5.5.4，英瑞达 YRD0400NZ15-CNG-A0。开机只等待蓝牙，保留屏上的原图。传图成功后才会刷新。手机只提供传图和刷新状态，电脑可通过蓝牙更新固件。固件不运行日历、时钟、Wi-Fi、天气、相册或旧屏的 R39 波形。
 
 ## 使用
 
 1. 沿用原板引脚，SCK 接 GPIO4，SDA 接 GPIO3，CS 接 GPIO5，BUSYN 接 GPIO10，D/C 接 GPIO6，RST 接 GPIO7。BS 接低电平。SDA 用于发数据和读温度，GPIO3 到屏幕之间需要双向通路。新屏的排线和升压外围应按厂家规格书第 6、17 页核对。
-2. 用 USB 烧录此分支的固件。两种客户端任选其一，安装 [Android 版](android_app/README.md) 或导入[微信小程序](miniprogram/README.md)。两者都只搜索 `YRD0400-Photo` 的服务，一次连接一部手机。
+2. 已刷入六色固件的板子直接连接 `YRD0400-Photo`。旧版蓝牙板可按[蓝牙升级说明](OTA_UPDATE.md)迁移，空板用 USB 烧录。安装 [Android 版](android_app/README.md) 或导入[微信小程序](miniprogram/README.md)。设备一次接受一个连接。
 3. 选图、旋转、缩放并确认预览，点击上传。100% 表示图片传完，请保持设备供电，等到提示刷新完成。传输中断后，只要板子没有重启且手机保留着同一张图片，重新连接并发送即可续传。
 4. 首次可以发送[六色测试图](tests/yrd0400-check.png)。默认竖屏，预期 TOP 箭头向上，左列为黑黄蓝，右列为白红绿。实物方向、色彩、读温和刷新时间需要在具体硬件上确认。
 
@@ -18,7 +18,7 @@ idf.py -B build_yrd0400 build
 idf.py -B build_yrd0400 -p COM17 flash monitor
 ```
 
-沿用原 4 MB 分区表。完整烧录写入 bootloader、分区表、OTA 选择数据和应用，不写旧版照片和字库分区。单独的 `YRD0400_Photo.bin` 是应用镜像，地址为 `0x10000`。本版仅支持 USB 更新，不能用旧版 App 跨屏 OTA。
+沿用原 4 MB 分区表。完整烧录写入 bootloader、分区表、OTA 选择数据和应用，不写旧版照片和字库分区。USB 初装应用地址为 `0x10000`。从 1.0.1 起，后续升级只需用[电脑工具](tools/yrd_ota.py)通过蓝牙发送 `YRD0400_Photo.bin`。
 
 ## 图片和驱动
 
@@ -32,9 +32,10 @@ idf.py -B build_yrd0400 -p COM17 flash monitor
 
 ```powershell
 python tests/run_checks.py --compiler zig.exe
+python -m unittest discover -s tests -p test_yrd_ota.py
 node --test miniprogram/tests/checks.test.js
 ```
 
-C 主机测试编译实际 BLE 命令、帧解析、压缩和驱动代码，模拟 GPIO、SPI、温度和 BUSYN。详情见 [BLE 协议](BLE_PROTOCOL.md) 和[来源记录](SOURCES.md)。未参与构建的历史组件、旧测试和校色工具仅供旧版参考。
+C 主机测试编译实际 BLE 命令、帧解析、压缩、驱动和 OTA 代码，模拟 GPIO、SPI、温度、BUSYN 和备用分区。Python 测试需要 Bleak，模拟蓝牙收发，不写入设备。详情见 [BLE 协议](BLE_PROTOCOL.md) 和[来源记录](SOURCES.md)。未参与构建的历史组件、旧测试和校色工具仅供旧版参考。
 
 换屏前的 3.98 英寸 A0/A1 固件、客户端和本地校色修改存于提交 `8d1e11d`，标签 `archive/ble-3.98-before-yrd0400`。旧版可用 `git switch BLE` 查看。六色版分支为 `yrd0400-photo`。

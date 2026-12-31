@@ -8,7 +8,8 @@ static const esp_partition_t partition = {.size=sizeof(slot)};
 #ifndef OTA_TEST_PROJECT
 #define OTA_TEST_PROJECT "C3FN4_3.98_A0_BLE"
 #endif
-static const esp_app_desc_t running = {.magic_word=ESP_APP_DESC_MAGIC_WORD,.project_name=OTA_TEST_PROJECT};
+static const esp_app_desc_t running = {.magic_word=ESP_APP_DESC_MAGIC_WORD,.project_name=OTA_TEST_PROJECT,
+                                      .version="YRD0400-1.0.1",.app_elf_sha256={42}};
 static esp_partition_t photos = {.address=0x2d0000,.size=0xd0000};
 static esp_partition_t fonts = {.address=0x3a0000,.size=0x60000};
 static int missing_partition, bad_font;
@@ -75,19 +76,20 @@ int main(void) {
     assert(firmware_update_begin(287,0)==ESP_ERR_INVALID_SIZE);
     assert(firmware_update_begin(sizeof(slot)+1,0)==ESP_ERR_INVALID_SIZE);
     assert(firmware_update_schedule_restart()==ESP_ERR_INVALID_STATE);
-    const char *other = !strcmp(OTA_TEST_PROJECT,"C3FN4_3.98_A0_BLE") ? "C3FN4_3.98_A0" : "C3FN4_3.98_A0_BLE";
-    valid_image();memset(image+80,0,32);strcpy((char *)image+80,other);
-    missing_partition=1;
-    assert(firmware_update_begin(sizeof(image),0)==ESP_OK);
-    assert(firmware_update_write(0,image,sizeof(image))==ESP_ERR_INVALID_STATE);
-    missing_partition=0;fonts.address++;
-    assert(firmware_update_begin(sizeof(image),0)==ESP_OK);
-    assert(firmware_update_write(0,image,sizeof(image))==ESP_ERR_INVALID_STATE);
-    fonts.address--;
-    if(!strcmp(other,"C3FN4_3.98_A0_BLE")){
-        bad_font=1;assert(firmware_update_begin(sizeof(image),0)==ESP_OK);
-        assert(firmware_update_write(0,image,sizeof(image))==ESP_ERR_INVALID_STATE);bad_font=0;
+    uint8_t identity[9];
+    firmware_update_identity(identity);
+    assert(identity[0]==1 && identity[1]==42);
+    const char *other = "YRD0400_Photo";
+    const char *wrong_projects[] = {"C3FN4_3.98_A0","C3FN4_3.98_A0_BLE","YRD0400_Photo"};
+    for (int i=0; i<3; ++i) {
+        valid_image();
+        strcpy((char *)image+80,wrong_projects[i]);
+        strcpy((char *)image+48,i==2 ? "1.0.0" : "2.4.1");
+        assert(firmware_update_begin(sizeof(image),0)==ESP_OK);
+        assert(firmware_update_write(0,image,sizeof(image))==ESP_ERR_INVALID_ARG);
+        assert(!firmware_update_active());
     }
+    valid_image();strcpy((char *)image+80,other);strcpy((char *)image+48,"1.0.1");
     upload(esp_rom_crc32_le(0,image,sizeof(image)));firmware_update_abort();
     uint32_t crc=valid_image();
     assert(firmware_update_begin(sizeof(image),crc)==ESP_OK);

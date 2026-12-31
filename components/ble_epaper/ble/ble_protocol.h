@@ -22,6 +22,11 @@ typedef enum {
     BLE_CMD_PHOTO_DATA = 11,
     BLE_CMD_PHOTO_END = 12,
     BLE_CMD_PHOTO_ABORT = 13,
+    BLE_CMD_OTA_BEGIN = 0x20,
+    BLE_CMD_OTA_DATA = 0x21,
+    BLE_CMD_OTA_END = 0x22,
+    BLE_CMD_OTA_ABORT = 0x23,
+    BLE_CMD_OTA_INFO = 0x24,
 } ble_command_type_t;
 
 /* Notify response type is request type | BLE_PROTO_RESPONSE_BIT. */

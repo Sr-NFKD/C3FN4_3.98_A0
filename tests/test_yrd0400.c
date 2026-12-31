@@ -3,6 +3,30 @@
 #include <string.h>
 #include "ble_commands.h"
 #include "bsp/bsp_display.h"
+#include "firmware_update.h"
+
+/* Transport stubs. The actual ESP OTA implementation is exercised by test_ota. */
+static bool updating;
+static uint32_t fw_received;
+esp_err_t firmware_update_begin(uint32_t size, uint32_t crc)
+{
+    assert(size == 1000 && crc == 42);
+    updating = true;
+    fw_received = 0;
+    return ESP_OK;
+}
+esp_err_t firmware_update_write(uint32_t offset, const void *data, size_t size)
+{
+    assert(updating && data && fw_received == offset);
+    fw_received += size;
+    return ESP_OK;
+}
+void firmware_update_identity(uint8_t out[9]) { out[0] = 1; out[1] = 42; }
+bool firmware_update_active(void) { return updating; }
+void firmware_update_abort(void) { updating = false; }
+uint32_t firmware_update_received(void) { return fw_received; }
+uint32_t firmware_update_capacity(void) { return 0x160000; }
+esp_err_t firmware_update_commit(void) { return ESP_ERR_INVALID_STATE; }
 
 static photo_session_t session;
 static uint8_t image[YRD_FRAME_BYTES], expected[2][YRD_PASS_BYTES];
@@ -64,12 +88,24 @@ static void upload(void)
     assert(get32(status + 12) == (768u | 552u << 16));
     assert(ble_proto_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926u);
     send_cmd(3, NULL, 0, BLE_COMMAND_NOT_SUPPORTED);
-    send_cmd(0x20, NULL, 0, BLE_COMMAND_NOT_SUPPORTED);
+    send_cmd(0x24, NULL, 0, 0);
+    assert(reply.size == 10 && reply.payload[1] == 1 && reply.payload[2] == 42);
+    send_cmd(0x20, NULL, 0, BLE_COMMAND_INVALID);
+    uint8_t ota[8];
+    put32(ota, 1000); put32(ota + 4, 42);
+    send_cmd(0x20, ota, 8, 0);
+    assert(reply.size == 9 && get32(reply.payload + 5) == 0x160000);
+    send_cmd(0x21, chunk, 502, 0);
+    assert(get32(reply.payload + 1) == 498 && fw_received == 498);
+    send_cmd(10, begin, 13, BLE_COMMAND_BUSY);
+    send_cmd(0x22, NULL, 0, BLE_COMMAND_STATE_ERROR);
+    send_cmd(0x23, NULL, 0, 0);
     put32(begin + 5, 105984);
     send_cmd(10, begin, 13, BLE_COMMAND_INVALID);
     put32(begin + 5, sizeof(image));
     put32(begin + 9, ble_proto_crc32(image, sizeof(image)));
     send_cmd(10, begin, 13, 0);
+    send_cmd(0x20, ota, 8, BLE_COMMAND_BUSY);
     send_cmd(12, begin + 9, 4, BLE_COMMAND_STATE_ERROR);
     chunk[4] = 0x04;
     send_cmd(11, chunk, 5, BLE_COMMAND_INVALID);

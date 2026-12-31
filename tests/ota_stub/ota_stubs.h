@@ -23,7 +23,12 @@ typedef struct { size_t size; uint32_t address; } esp_partition_t;
 const esp_partition_t *esp_partition_find_first(int type,int subtype,const char *label);
 typedef struct __attribute__((packed)) { uint8_t magic,pad[11];uint16_t chip_id;uint8_t tail[10]; } esp_image_header_t;
 typedef struct { uint32_t addr,size; } esp_image_segment_header_t;
-typedef struct { uint32_t magic_word;uint8_t pad[44];char project_name[32];uint8_t tail[176]; } esp_app_desc_t;
+typedef struct {
+    uint32_t magic_word;
+    uint8_t pad[12];
+    char version[32], project_name[32];
+    uint8_t reserved[64], app_elf_sha256[32], tail[80];
+} esp_app_desc_t;
 _Static_assert(sizeof(esp_image_header_t)==24,"ESP header size");
 _Static_assert(sizeof(esp_app_desc_t)==256,"ESP app description size");
 typedef enum { ESP_OTA_IMG_PENDING_VERIFY,ESP_OTA_IMG_VALID } esp_ota_img_states_t;

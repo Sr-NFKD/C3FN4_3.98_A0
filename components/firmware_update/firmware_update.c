@@ -58,26 +58,16 @@ static esp_err_t validate_header(void)
     esp_app_desc_t description;
     memcpy(&image, header, sizeof(image));
     memcpy(&description, header + sizeof(image) + sizeof(esp_image_segment_header_t), sizeof(description));
-    const esp_app_desc_t *running = esp_app_get_description();
     if (image.magic != ESP_IMAGE_HEADER_MAGIC || image.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID ||
         description.magic_word != ESP_APP_DESC_MAGIC_WORD ||
-        memchr(description.project_name, 0, sizeof(description.project_name)) == NULL ||
-        (strcmp(description.project_name, "C3FN4_3.98_A0_BLE") != 0 &&
-         strcmp(description.project_name, "C3FN4_3.98_A0") != 0)) return ESP_ERR_INVALID_ARG;
-    /* Application OTA cannot install a partition table or the BLE font asset. */
-    if (strcmp(description.project_name, running->project_name) != 0) {
-        const esp_partition_t *photos = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "photos");
-        const esp_partition_t *fonts = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x41, "fonts");
-        if (!photos || photos->address != 0x2d0000 || photos->size != 0xd0000 ||
-            !fonts || fonts->address != 0x3a0000 || fonts->size != 0x60000)
-            return ESP_ERR_INVALID_STATE;
-        if (strcmp(description.project_name, "C3FN4_3.98_A0_BLE") == 0) {
-            char magic[4];
-            if (esp_partition_read(fonts, 0, magic, sizeof(magic)) != ESP_OK || memcmp(magic, "EPF1", 4))
-                return ESP_ERR_INVALID_STATE;
-        }
-    }
-    return ESP_OK;
+        !memchr(description.project_name, 0, sizeof(description.project_name)) ||
+        !memchr(description.version, 0, sizeof(description.version))) return ESP_ERR_INVALID_ARG;
+    /* Only six-ink releases. The original 1.0.0 USB build lacks boot confirmation. */
+    bool native = !strcmp(description.project_name, "YRD0400_Photo") &&
+                  strcmp(description.version, "1.0.0") != 0;
+    bool migration = !strcmp(description.project_name, "C3FN4_3.98_A0_BLE") &&
+                     !strncmp(description.version, "YRD0400-", 8);
+    return native || migration ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 esp_err_t firmware_update_write(uint32_t offset, const void *data, size_t size)
 {
@@ -145,6 +135,13 @@ void firmware_update_confirm_boot(void)
     const esp_partition_t *running = esp_ota_get_running_partition();
     if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY)
         ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+}
+void firmware_update_identity(uint8_t out[9])
+{
+    esp_ota_img_states_t state;
+    out[0] = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+             state == ESP_OTA_IMG_VALID;
+    memcpy(out + 1, esp_app_get_description()->app_elf_sha256, 8);
 }
 static void restart_task(void *arg)
 {
